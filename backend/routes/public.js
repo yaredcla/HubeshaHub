@@ -1,0 +1,154 @@
+const express = require("express");
+const { query } = require("../config/db");
+
+const router = express.Router();
+
+function rowsToSettings(rows) {
+  return rows.reduce((settings, row) => {
+    settings[row.key] = row.value;
+    return settings;
+  }, {});
+}
+
+async function getProductBySlugOrId(value) {
+  const { rows } = await query(
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+       COALESCE((
+         SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
+         FROM product_images pi
+         WHERE pi.product_id = p.id
+       ), '[]') AS images,
+       COALESCE((
+         SELECT json_agg(json_build_object(
+           'id', pv.id,
+           'name', pv.name,
+           'sku', pv.sku,
+           'size', pv.size,
+           'color', pv.color,
+           'model', pv.model,
+           'price_adjustment', pv.price_adjustment,
+           'stock_status', pv.stock_status,
+           'order', pv.display_order
+         ) ORDER BY pv.display_order, pv.name)
+         FROM product_variants pv
+         WHERE pv.product_id = p.id AND pv.is_active = TRUE
+       ), '[]') AS variants
+     FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id
+     WHERE p.is_visible = TRUE AND (p.slug = $1 OR p.id::text = $1)
+     GROUP BY p.id, c.name, c.slug`,
+    [value]
+  );
+  return rows[0];
+}
+
+router.get("/site", async (req, res, next) => {
+  try {
+    const [settings, socialLinks, announcements] = await Promise.all([
+      query("SELECT key, value FROM site_settings"),
+      query("SELECT * FROM social_links ORDER BY display_order, label"),
+      query("SELECT * FROM announcements WHERE is_active = TRUE ORDER BY created_at DESC")
+    ]);
+    res.json({
+      settings: rowsToSettings(settings.rows),
+      socialLinks: socialLinks.rows,
+      announcements: announcements.rows
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/categories", async (req, res, next) => {
+  try {
+    const search = `%${(req.query.search || "").trim()}%`;
+    const { rows } = await query(
+      `SELECT c.*,
+        COUNT(p.id)::int AS product_count
+       FROM categories c
+       LEFT JOIN products p ON p.category_id = c.id AND p.is_visible = TRUE
+       WHERE ($1 = '%%' OR c.name ILIKE $1 OR c.description ILIKE $1)
+       GROUP BY c.id
+       ORDER BY c.display_order, c.name`,
+      [search]
+    );
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/products", async (req, res, next) => {
+  try {
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 48);
+    const offset = (page - 1) * limit;
+    const search = `%${(req.query.search || "").trim()}%`;
+    const category = (req.query.category || "").trim();
+    const featuredOnly = req.query.featured === "true";
+    const newOnly = req.query.new === "true";
+
+    const params = [search, category, featuredOnly, newOnly, limit, offset];
+    const where = `
+      p.is_visible = TRUE
+      AND ($1 = '%%' OR p.name ILIKE $1 OR p.description ILIKE $1 OR c.name ILIKE $1)
+      AND ($2 = '' OR c.slug = $2 OR c.id::text = $2)
+      AND ($3 = FALSE OR p.is_featured = TRUE)
+      AND ($4 = FALSE OR p.is_new_arrival = TRUE)
+    `;
+
+    const [items, count] = await Promise.all([
+      query(
+        `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+          COALESCE((
+            SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
+            FROM product_images pi
+            WHERE pi.product_id = p.id
+          ), '[]') AS images,
+          COALESCE((
+            SELECT json_agg(json_build_object('id', pv.id, 'name', pv.name, 'sku', pv.sku, 'size', pv.size, 'color', pv.color, 'model', pv.model, 'price_adjustment', pv.price_adjustment, 'stock_status', pv.stock_status, 'order', pv.display_order) ORDER BY pv.display_order, pv.name)
+            FROM product_variants pv
+            WHERE pv.product_id = p.id AND pv.is_active = TRUE
+          ), '[]') AS variants
+         FROM products p
+         LEFT JOIN categories c ON c.id = p.category_id
+         WHERE ${where}
+         GROUP BY p.id, c.name, c.slug
+         ORDER BY p.created_at DESC
+         LIMIT $5 OFFSET $6`,
+        params
+      ),
+      query(
+        `SELECT COUNT(*)::int AS total
+         FROM products p
+         LEFT JOIN categories c ON c.id = p.category_id
+         WHERE ${where}`,
+        params.slice(0, 4)
+      )
+    ]);
+
+    res.json({
+      items: items.rows,
+      page,
+      limit,
+      total: count.rows[0].total,
+      totalPages: Math.ceil(count.rows[0].total / limit)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/products/:value", async (req, res, next) => {
+  try {
+    const product = await getProductBySlugOrId(req.params.value);
+    if (!product) {
+      return res.status(404).json({ message: "Product not found." });
+    }
+    res.json(product);
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

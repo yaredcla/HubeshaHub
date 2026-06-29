@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Products</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;650;750;850&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-storefront-page="initProducts">
+  <div class="topbar"><div class="container"><span data-announcement></span><span>Ethio: <b data-ethio></b> | Safaricom: <b data-safaricom></b></span></div></div>
+  <header class="site-header"><nav class="container nav" data-nav></nav></header>
+  <main class="section">
+    <div class="container">
+      <div class="section-head"><h1 class="section-title">Products</h1><a class="btn" href="cart.html">View Cart</a></div>
+      <div class="toolbar">
+        <input class="field" data-search placeholder="Search products, descriptions, or categories">
+        <select class="field" data-category-filter></select>
+      </div>
+      <div class="grid products" data-products></div>
+      <div class="actions" data-pagination style="margin-top:24px"></div>
+    </div>
+  </main>
+  <footer class="site-footer" data-footer></footer>
+  <script src="js/app.js"></script>
+  <script src="js/storefront-boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Login</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;650;750;850&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin.css">
+</head>
+<body class="login-page" data-admin-page="login">
+  <main class="login-card">
+    <h1>Admin Login</h1>
+    <p class="muted">Use your administrator credentials to manage the website.</p>
+    <form data-login>
+      <label>Username or Email <input class="field" name="username" autocomplete="username" required></label>
+      <label style="margin-top:14px">Password <input class="field" name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn" type="submit" style="margin-top:18px;width:100%">Login</button>
+    </form>
+  </main>
+  <script src="../js/admin.js"></script>
+  <script src="../js/admin-boot.js"></script>
+</body>
+</html>

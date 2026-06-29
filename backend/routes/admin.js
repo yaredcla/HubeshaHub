@@ -1,0 +1,459 @@
+const express = require("express");
+const bcrypt = require("bcrypt");
+const { query, pool } = require("../config/db");
+const { requireAuth, requireSuperAdmin } = require("../middleware/auth");
+
+const router = express.Router();
+router.use(requireAuth);
+
+const stockStatuses = new Set(["in_stock", "low_stock", "out_of_stock"]);
+const roles = new Set(["super_admin", "admin"]);
+
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+}
+
+function bool(value) {
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
+async function uniqueSlug(table, base, id) {
+  let slug = slugify(base) || "item";
+  let candidate = slug;
+  let count = 2;
+  while (true) {
+    const params = id ? [candidate, id] : [candidate];
+    const sql = id ? `SELECT 1 FROM ${table} WHERE slug = $1 AND id <> $2` : `SELECT 1 FROM ${table} WHERE slug = $1`;
+    const exists = await query(sql, params);
+    if (exists.rowCount === 0) return candidate;
+    candidate = `${slug}-${count}`;
+    count += 1;
+  }
+}
+
+router.get("/overview", async (req, res, next) => {
+  try {
+    const [products, categories, carts, pending, admins] = await Promise.all([
+      query("SELECT COUNT(*)::int AS count FROM products"),
+      query("SELECT COUNT(*)::int AS count FROM categories"),
+      query("SELECT COUNT(*)::int AS count FROM carts"),
+      query("SELECT COUNT(*)::int AS count FROM carts WHERE status = 'pending'"),
+      query("SELECT COUNT(*)::int AS count FROM admins")
+    ]);
+    res.json({
+      products: products.rows[0].count,
+      categories: categories.rows[0].count,
+      carts: carts.rows[0].count,
+      pendingCarts: pending.rows[0].count,
+      admins: admins.rows[0].count
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/settings", async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT key, value FROM site_settings ORDER BY key");
+    res.json(Object.fromEntries(rows.map((row) => [row.key, row.value])));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/settings", async (req, res, next) => {
+  try {
+    const entries = Object.entries(req.body || {});
+    for (const [key, value] of entries) {
+      await query(
+        `INSERT INTO site_settings (key, value, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [key, typeof value === "string" ? value : JSON.stringify(value)]
+      );
+    }
+    const { rows } = await query("SELECT key, value FROM site_settings ORDER BY key");
+    res.json(Object.fromEntries(rows.map((row) => [row.key, row.value])));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/categories", async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT * FROM categories ORDER BY display_order, name");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/categories", async (req, res, next) => {
+  try {
+    const { name, description = "", image_url = "", display_order = 0, is_featured = false } = req.body;
+    if (!name) return res.status(400).json({ message: "Category name is required." });
+    const slug = await uniqueSlug("categories", name);
+    const { rows } = await query(
+      `INSERT INTO categories (name, slug, description, image_url, display_order, is_featured)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, bool(is_featured)]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/categories/:id", async (req, res, next) => {
+  try {
+    const { name, description = "", image_url = "", display_order = 0, is_featured = false } = req.body;
+    if (!name) return res.status(400).json({ message: "Category name is required." });
+    const slug = await uniqueSlug("categories", name, req.params.id);
+    const { rows } = await query(
+      `UPDATE categories
+       SET name = $1, slug = $2, description = $3, image_url = $4, display_order = $5, is_featured = $6, updated_at = NOW()
+       WHERE id = $7
+       RETURNING *`,
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, bool(is_featured), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Category not found." });
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/categories/:id", async (req, res, next) => {
+  try {
+    const { rowCount } = await query("DELETE FROM categories WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Category not found." });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/products", async (req, res, next) => {
+  try {
+    const { rows } = await query(
+      `SELECT p.*, c.name AS category_name,
+        COALESCE((
+          SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
+          FROM product_images pi
+          WHERE pi.product_id = p.id
+        ), '[]') AS images,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+            'id', pv.id,
+            'name', pv.name,
+            'sku', pv.sku,
+            'size', pv.size,
+            'color', pv.color,
+            'model', pv.model,
+            'price_adjustment', pv.price_adjustment,
+            'stock_status', pv.stock_status,
+            'display_order', pv.display_order,
+            'is_active', pv.is_active
+          ) ORDER BY pv.display_order, pv.name)
+          FROM product_variants pv
+          WHERE pv.product_id = p.id
+        ), '[]') AS variants
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       GROUP BY p.id, c.name
+       ORDER BY p.created_at DESC`
+    );
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/products", async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const { name, description = "", price, category_id, stock_status = "in_stock", is_featured = false, is_visible = true, is_new_arrival = false, images = [], variants = [] } = req.body;
+    if (!name || price === undefined) return res.status(400).json({ message: "Product name and price are required." });
+    if (!stockStatuses.has(stock_status)) return res.status(400).json({ message: "Invalid stock status." });
+
+    await client.query("BEGIN");
+    const slug = await uniqueSlug("products", name);
+    const { rows } = await client.query(
+      `INSERT INTO products (name, slug, description, price, category_id, stock_status, is_featured, is_visible, is_new_arrival)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING *`,
+      [name.trim(), slug, description.trim(), Number(price), category_id || null, stock_status, bool(is_featured), bool(is_visible), bool(is_new_arrival)]
+    );
+    await replaceProductImages(client, rows[0].id, images);
+    await replaceProductVariants(client, rows[0].id, variants);
+    await client.query("COMMIT");
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+router.put("/products/:id", async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const { name, description = "", price, category_id, stock_status = "in_stock", is_featured = false, is_visible = true, is_new_arrival = false, images = [], variants = [] } = req.body;
+    if (!name || price === undefined) return res.status(400).json({ message: "Product name and price are required." });
+    if (!stockStatuses.has(stock_status)) return res.status(400).json({ message: "Invalid stock status." });
+
+    await client.query("BEGIN");
+    const slug = await uniqueSlug("products", name, req.params.id);
+    const { rows } = await client.query(
+      `UPDATE products
+       SET name = $1, slug = $2, description = $3, price = $4, category_id = $5, stock_status = $6,
+         is_featured = $7, is_visible = $8, is_new_arrival = $9, updated_at = NOW()
+       WHERE id = $10
+       RETURNING *`,
+      [name.trim(), slug, description.trim(), Number(price), category_id || null, stock_status, bool(is_featured), bool(is_visible), bool(is_new_arrival), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Product not found." });
+    await replaceProductImages(client, req.params.id, images);
+    await replaceProductVariants(client, req.params.id, variants);
+    await client.query("COMMIT");
+    res.json(rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+router.delete("/products/:id", async (req, res, next) => {
+  try {
+    const { rowCount } = await query("DELETE FROM products WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Product not found." });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+async function replaceProductImages(client, productId, images) {
+  const normalized = Array.isArray(images) ? images.filter((image) => image.url || image.image_url).slice(0, 12) : [];
+  if (normalized.length < 2) {
+    throw Object.assign(new Error("Each product must have at least two images."), { status: 400 });
+  }
+  await client.query("DELETE FROM product_images WHERE product_id = $1", [productId]);
+  for (let index = 0; index < normalized.length; index += 1) {
+    const image = normalized[index];
+    await client.query(
+      `INSERT INTO product_images (product_id, image_url, alt_text, display_order)
+       VALUES ($1, $2, $3, $4)`,
+      [productId, image.url || image.image_url, image.alt || image.alt_text || "", index + 1]
+    );
+  }
+}
+
+async function replaceProductVariants(client, productId, variants) {
+  const normalized = Array.isArray(variants)
+    ? variants
+        .filter((variant) => variant.name || variant.size || variant.color || variant.model || variant.sku)
+        .map((variant, index) => ({
+          name: String(variant.name || [variant.size, variant.color, variant.model].filter(Boolean).join(" / ") || variant.sku).trim(),
+          sku: String(variant.sku || "").trim(),
+          size: String(variant.size || "").trim(),
+          color: String(variant.color || "").trim(),
+          model: String(variant.model || "").trim(),
+          priceAdjustment: Number(variant.price_adjustment ?? variant.priceAdjustment ?? 0) || 0,
+          stockStatus: stockStatuses.has(variant.stock_status) ? variant.stock_status : "in_stock",
+          displayOrder: Number(variant.display_order ?? variant.order ?? index + 1) || index + 1,
+          isActive: variant.is_active === undefined ? true : bool(variant.is_active)
+        }))
+    : [];
+
+  await client.query("DELETE FROM product_variants WHERE product_id = $1", [productId]);
+  for (const variant of normalized) {
+    await client.query(
+      `INSERT INTO product_variants
+       (product_id, name, sku, size, color, model, price_adjustment, stock_status, display_order, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        productId,
+        variant.name,
+        variant.sku,
+        variant.size,
+        variant.color,
+        variant.model,
+        variant.priceAdjustment,
+        variant.stockStatus,
+        variant.displayOrder,
+        variant.isActive
+      ]
+    );
+  }
+}
+
+router.get("/social-links", async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT * FROM social_links ORDER BY display_order, label");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/social-links", async (req, res, next) => {
+  try {
+    const { label, platform, url = "", display_order = 0 } = req.body;
+    if (!label || !platform) return res.status(400).json({ message: "Label and platform are required." });
+    const { rows } = await query(
+      `INSERT INTO social_links (label, platform, url, display_order)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [label.trim(), platform.trim(), url.trim(), Number(display_order) || 0]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/social-links/:id", async (req, res, next) => {
+  try {
+    const { label, platform, url = "", display_order = 0 } = req.body;
+    const { rows } = await query(
+      `UPDATE social_links SET label = $1, platform = $2, url = $3, display_order = $4, updated_at = NOW()
+       WHERE id = $5 RETURNING *`,
+      [label.trim(), platform.trim(), url.trim(), Number(display_order) || 0, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Social link not found." });
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/social-links/:id", async (req, res, next) => {
+  try {
+    const { rowCount } = await query("DELETE FROM social_links WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Social link not found." });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/announcements", async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT * FROM announcements ORDER BY created_at DESC");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/announcements", async (req, res, next) => {
+  try {
+    const { title, body = "", is_active = true } = req.body;
+    if (!title) return res.status(400).json({ message: "Announcement title is required." });
+    const { rows } = await query(
+      "INSERT INTO announcements (title, body, is_active) VALUES ($1, $2, $3) RETURNING *",
+      [title.trim(), body.trim(), bool(is_active)]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/announcements/:id", async (req, res, next) => {
+  try {
+    const { title, body = "", is_active = true } = req.body;
+    const { rows } = await query(
+      "UPDATE announcements SET title = $1, body = $2, is_active = $3, updated_at = NOW() WHERE id = $4 RETURNING *",
+      [title.trim(), body.trim(), bool(is_active), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Announcement not found." });
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/announcements/:id", async (req, res, next) => {
+  try {
+    const { rowCount } = await query("DELETE FROM announcements WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Announcement not found." });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/admins", requireSuperAdmin, async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT id, fullname, username, email, role, created_at FROM admins ORDER BY created_at DESC");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/admins", requireSuperAdmin, async (req, res, next) => {
+  try {
+    const { fullname, username, email, password, role = "admin" } = req.body;
+    if (!fullname || !username || !email || !password) return res.status(400).json({ message: "All admin fields are required." });
+    if (!roles.has(role)) return res.status(400).json({ message: "Invalid admin role." });
+    const hash = await bcrypt.hash(password, 12);
+    const { rows } = await query(
+      `INSERT INTO admins (fullname, username, email, password_hash, role)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, fullname, username, email, role, created_at`,
+      [fullname.trim(), username.trim(), email.trim(), hash, role]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/admins/:id", requireSuperAdmin, async (req, res, next) => {
+  try {
+    const { fullname, username, email, role = "admin", password = "" } = req.body;
+    if (!roles.has(role)) return res.status(400).json({ message: "Invalid admin role." });
+    const params = [fullname.trim(), username.trim(), email.trim(), role, req.params.id];
+    let passwordSql = "";
+    if (password) {
+      params.push(await bcrypt.hash(password, 12));
+      passwordSql = `, password_hash = $6`;
+    }
+    const { rows } = await query(
+      `UPDATE admins SET fullname = $1, username = $2, email = $3, role = $4, updated_at = NOW() ${passwordSql}
+       WHERE id = $5
+       RETURNING id, fullname, username, email, role, created_at`,
+      params
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Admin not found." });
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/admins/:id", requireSuperAdmin, async (req, res, next) => {
+  try {
+    if (req.params.id === req.admin.id) {
+      return res.status(400).json({ message: "You cannot delete your own account." });
+    }
+    const { rowCount } = await query("DELETE FROM admins WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Admin not found." });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;
