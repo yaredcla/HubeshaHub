@@ -30,6 +30,10 @@ export default function ContactScreen() {
   }, []);
 
   const s = site?.settings || {};
+  const phoneNumbers = site?.phoneNumbers?.length ? site.phoneNumbers : [
+    { label: "Ethio Telecom", phone_number: s.ethio_telecom, type: "ethio" },
+    { label: "Safaricom", phone_number: s.safaricom, type: "safaricom" }
+  ].filter((phone) => phone.phone_number);
   const socialLinks = [
     ["Telegram", s.telegram_url],
     ["WhatsApp", s.whatsapp_url],
@@ -45,8 +49,9 @@ export default function ContactScreen() {
         <Text style={styles.subtitle}>Call us to confirm your Cart ID, availability, and pickup details.</Text>
 
         <View style={styles.card}>
-          <Info label="Ethio Telecom" value={s.ethio_telecom} link={s.ethio_telecom ? `tel:${s.ethio_telecom}` : ""} />
-          <Info label="Safaricom" value={s.safaricom} link={s.safaricom ? `tel:${s.safaricom}` : ""} />
+          {phoneNumbers.map((phone) => (
+            <Info key={phone.id || phone.label} label={phone.label} value={phone.phone_number} link={phone.phone_number ? `tel:${phone.phone_number}` : ""} />
+          ))}
           <Info label="Email" value={s.email} link={s.email ? `mailto:${s.email}` : ""} />
           <Info label="Address" value={s.physical_address} />
           {s.google_maps_link ? <Button title="Open Google Maps" variant="secondary" onPress={() => Linking.openURL(s.google_maps_link)} /> : null}
@@ -58,6 +63,14 @@ export default function ContactScreen() {
             {socialLinks.map(([label, url], index) => (
               <Button key={`${label}-${index}`} title={label} variant="secondary" onPress={() => Linking.openURL(url)} />
             ))}
+          </View>
+        ) : null}
+
+        {site?.tutorialVideo?.is_visible && site.tutorialVideo.url ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>{site.tutorialVideo.title || "How to use Habesha Hub"}</Text>
+            <Text style={styles.body}>{site.tutorialVideo.description || "Watch a quick guide before submitting your cart."}</Text>
+            <Button title="Watch Tutorial" onPress={() => Linking.openURL(site.tutorialVideo.url)} />
           </View>
         ) : null}
 

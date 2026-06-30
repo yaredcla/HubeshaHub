@@ -83,6 +83,76 @@ router.put("/settings", async (req, res, next) => {
   }
 });
 
+router.get("/phone-numbers", async (req, res, next) => {
+  try {
+    const { rows } = await query("SELECT * FROM contact_phone_numbers ORDER BY display_order, label");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/phone-numbers", async (req, res, next) => {
+  try {
+    const { label, phone_number, type = "other", display_order = 0, is_active = true } = req.body;
+    if (!label || !phone_number) return res.status(400).json({ message: "Label and phone number are required." });
+    const { rows } = await query(
+      `INSERT INTO contact_phone_numbers (label, phone_number, type, display_order, is_active)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [label.trim(), phone_number.trim(), type.trim(), Number(display_order) || 0, bool(is_active)]
+    );
+    await syncPhoneSettings();
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/phone-numbers/:id", async (req, res, next) => {
+  try {
+    const { label, phone_number, type = "other", display_order = 0, is_active = true } = req.body;
+    if (!label || !phone_number) return res.status(400).json({ message: "Label and phone number are required." });
+    const { rows } = await query(
+      `UPDATE contact_phone_numbers
+       SET label = $1, phone_number = $2, type = $3, display_order = $4, is_active = $5, updated_at = NOW()
+       WHERE id = $6
+       RETURNING *`,
+      [label.trim(), phone_number.trim(), type.trim(), Number(display_order) || 0, bool(is_active), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Phone number not found." });
+    await syncPhoneSettings();
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/phone-numbers/:id", async (req, res, next) => {
+  try {
+    const { rowCount } = await query("DELETE FROM contact_phone_numbers WHERE id = $1", [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: "Phone number not found." });
+    await syncPhoneSettings();
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+async function syncPhoneSettings() {
+  const { rows } = await query("SELECT type, phone_number FROM contact_phone_numbers WHERE is_active = TRUE ORDER BY display_order, label");
+  const ethio = rows.find((row) => row.type === "ethio")?.phone_number || "";
+  const safaricom = rows.find((row) => row.type === "safaricom")?.phone_number || "";
+  for (const [key, value] of [["ethio_telecom", ethio], ["safaricom", safaricom]]) {
+    await query(
+      `INSERT INTO site_settings (key, value, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [key, value]
+    );
+  }
+}
+
 router.get("/categories", async (req, res, next) => {
   try {
     const { rows } = await query("SELECT * FROM categories ORDER BY display_order, name");

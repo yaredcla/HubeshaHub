@@ -10,6 +10,22 @@ function rowsToSettings(rows) {
   }, {});
 }
 
+function youtubeEmbedUrl(url) {
+  if (!url) return "";
+  try {
+    const parsed = new URL(url);
+    let videoId = "";
+    if (parsed.hostname.includes("youtu.be")) {
+      videoId = parsed.pathname.replace("/", "");
+    } else if (parsed.hostname.includes("youtube.com")) {
+      videoId = parsed.searchParams.get("v") || parsed.pathname.split("/").filter(Boolean).pop();
+    }
+    return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
+  } catch {
+    return url;
+  }
+}
+
 async function getProductBySlugOrId(value) {
   const { rows } = await query(
     `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
@@ -44,15 +60,30 @@ async function getProductBySlugOrId(value) {
 
 router.get("/site", async (req, res, next) => {
   try {
-    const [settings, socialLinks, announcements] = await Promise.all([
+    const [settings, socialLinks, announcements, phoneNumbers] = await Promise.all([
       query("SELECT key, value FROM site_settings"),
       query("SELECT * FROM social_links ORDER BY display_order, label"),
-      query("SELECT * FROM announcements WHERE is_active = TRUE ORDER BY created_at DESC")
+      query("SELECT * FROM announcements WHERE is_active = TRUE ORDER BY created_at DESC"),
+      query("SELECT * FROM contact_phone_numbers WHERE is_active = TRUE ORDER BY display_order, label")
     ]);
+    const settingsMap = rowsToSettings(settings.rows);
+    const ethio = phoneNumbers.rows.find((item) => item.type === "ethio")?.phone_number || settingsMap.ethio_telecom || "";
+    const safaricom = phoneNumbers.rows.find((item) => item.type === "safaricom")?.phone_number || settingsMap.safaricom || "";
+    settingsMap.ethio_telecom = ethio;
+    settingsMap.safaricom = safaricom;
+    const tutorialVideo = {
+      title: settingsMap.tutorial_video_title || "",
+      description: settingsMap.tutorial_video_description || "",
+      url: settingsMap.tutorial_video_url || "",
+      embed_url: youtubeEmbedUrl(settingsMap.tutorial_video_url || ""),
+      is_visible: settingsMap.tutorial_video_enabled === "true"
+    };
     res.json({
-      settings: rowsToSettings(settings.rows),
+      settings: settingsMap,
       socialLinks: socialLinks.rows,
-      announcements: announcements.rows
+      announcements: announcements.rows,
+      phoneNumbers: phoneNumbers.rows,
+      tutorialVideo
     });
   } catch (error) {
     next(error);

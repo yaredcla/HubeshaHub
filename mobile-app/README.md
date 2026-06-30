@@ -32,10 +32,22 @@ Copy-Item .env.example .env
 Set your Render backend URL in `.env`:
 
 ```env
-EXPO_PUBLIC_API_BASE_URL=https://your-render-app.onrender.com
+EXPO_PUBLIC_API_BASE_URL=https://your-current-render-backend.onrender.com
 ```
 
 Do not include a trailing slash.
+
+After changing `.env`, restart Expo with a cleared Metro cache:
+
+```powershell
+npx expo start -c
+```
+
+In development, the app prints the loaded API base URL in the Expo console. It should say:
+
+```text
+Habesha Hub API base URL: <the value from mobile-app/.env>
+```
 
 ## Run With Expo
 

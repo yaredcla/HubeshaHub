@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { FlatList, Image, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { FlatList, Image, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "../components/Button";
 import { Screen } from "../components/Screen";
 import { useToast } from "../components/Toast";
@@ -15,7 +15,22 @@ export default function CartScreen() {
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [phones, setPhones] = useState([]);
+  const [callOpen, setCallOpen] = useState(false);
   const toast = useToast();
+
+  useEffect(() => {
+    api.getSite()
+      .then((site) => {
+        const settings = site.settings || {};
+        const configured = site.phoneNumbers?.length ? site.phoneNumbers : [
+          { label: "Ethio Telecom", phone_number: settings.ethio_telecom, type: "ethio" },
+          { label: "Safaricom", phone_number: settings.safaricom, type: "safaricom" }
+        ];
+        setPhones(configured.filter((phone) => phone.phone_number));
+      })
+      .catch((error) => toast.show(error.message, "error"));
+  }, []);
 
   async function submit() {
     if (!items.length) {
@@ -49,11 +64,12 @@ export default function CartScreen() {
 
   return (
     <Screen>
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.key}
-        contentContainerStyle={styles.content}
-        ListHeaderComponent={(
+      <View style={styles.screenWrap}>
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.key}
+          contentContainerStyle={styles.content}
+          ListHeaderComponent={(
           <View style={styles.header}>
             <Text style={styles.title}>Your Cart</Text>
             <Text style={styles.total}>Total: {money(total)}</Text>
@@ -64,9 +80,9 @@ export default function CartScreen() {
               </View>
             ) : null}
           </View>
-        )}
-        ListEmptyComponent={<Text style={styles.empty}>Your cart is empty.</Text>}
-        renderItem={({ item }) => (
+          )}
+          ListEmptyComponent={<Text style={styles.empty}>Your cart is empty.</Text>}
+          renderItem={({ item }) => (
           <View style={styles.item}>
             <Image source={{ uri: item.image }} style={styles.image} />
             <View style={styles.itemBody}>
@@ -81,8 +97,8 @@ export default function CartScreen() {
               </View>
             </View>
           </View>
-        )}
-        ListFooterComponent={(
+          )}
+          ListFooterComponent={(
           <View style={styles.form}>
             <Text style={styles.formTitle}>Submit request</Text>
             <TextInput value={customerName} onChangeText={setCustomerName} placeholder="Customer name" style={styles.input} />
@@ -91,13 +107,30 @@ export default function CartScreen() {
             <Button title="Submit Cart" loading={submitting} disabled={!items.length} onPress={submit} />
             <Text style={styles.help}>After submitting, call the admin using Ethio Telecom or Safaricom and provide your Cart ID.</Text>
           </View>
-        )}
-      />
+          )}
+        />
+        <Pressable style={styles.callButton} onPress={() => setCallOpen(true)}>
+          <Text style={styles.callButtonText}>Call Us</Text>
+        </Pressable>
+        <Modal visible={callOpen} transparent animationType="fade" onRequestClose={() => setCallOpen(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setCallOpen(false)}>
+            <View style={styles.callPanel}>
+              <Text style={styles.formTitle}>Call us with your Cart ID</Text>
+              <Text style={styles.help}>{result?.cart?.cart_code ? `Your Cart ID is ${result.cart.cart_code}.` : "Submit your cart first, then provide the generated Cart ID."}</Text>
+              {phones.length ? phones.map((phone) => (
+                <Button key={phone.id || phone.label} title={`${phone.label}: ${phone.phone_number}`} variant="secondary" onPress={() => Linking.openURL(`tel:${phone.phone_number}`)} />
+              )) : <Text style={styles.help}>No phone numbers configured yet.</Text>}
+              <Button title="Close" onPress={() => setCallOpen(false)} />
+            </View>
+          </Pressable>
+        </Modal>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  screenWrap: { flex: 1 },
   content: { padding: 16, gap: 12, paddingBottom: 30 },
   header: { gap: 8 },
   title: { fontSize: 28, fontWeight: "900", color: colors.ink },
@@ -118,5 +151,35 @@ const styles = StyleSheet.create({
   formTitle: { color: colors.ink, fontSize: 20, fontWeight: "900" },
   input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.paper, borderRadius: 12, paddingHorizontal: 14 },
   note: { minHeight: 86, paddingTop: 12, textAlignVertical: "top" },
-  help: { color: colors.muted, lineHeight: 20 }
+  help: { color: colors.muted, lineHeight: 20 },
+  callButton: {
+    position: "absolute",
+    left: 18,
+    bottom: 18,
+    minHeight: 50,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    backgroundColor: colors.green,
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 5
+  },
+  callButtonText: { color: "#fff", fontWeight: "900" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(32, 27, 20, 0.42)",
+    justifyContent: "flex-end",
+    padding: 16
+  },
+  callPanel: {
+    gap: 10,
+    borderRadius: 16,
+    padding: 16,
+    backgroundColor: colors.paper,
+    borderWidth: 1,
+    borderColor: colors.line
+  }
 });

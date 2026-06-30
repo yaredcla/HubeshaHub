@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, ImageBackground, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FlatList, ImageBackground, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button } from "../components/Button";
 import { ProductCard } from "../components/ProductCard";
 import { Screen } from "../components/Screen";
@@ -63,6 +63,13 @@ export default function HomeScreen() {
 
         <Section title="Featured Products" data={featured} />
         <Section title="New Arrivals" data={newest} />
+        {site?.tutorialVideo?.is_visible && site.tutorialVideo.url ? (
+          <View style={styles.tutorial}>
+            <Text style={styles.sectionTitle}>{site.tutorialVideo.title || "How to use Habesha Hub"}</Text>
+            <Text style={styles.tutorialText}>{site.tutorialVideo.description || "Watch a quick guide before submitting your cart."}</Text>
+            <Button title="Watch Tutorial" onPress={() => Linking.openURL(site.tutorialVideo.url)} />
+          </View>
+        ) : null}
 
         <View style={styles.navGrid}>
           <Button title="Browse Categories" variant="secondary" onPress={() => router.push("/categories")} />
@@ -152,5 +159,17 @@ const styles = StyleSheet.create({
   navGrid: {
     gap: 10,
     paddingBottom: 16
+  },
+  tutorial: {
+    gap: 10,
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: colors.paper,
+    borderWidth: 1,
+    borderColor: colors.line
+  },
+  tutorialText: {
+    color: colors.muted,
+    lineHeight: 20
   }
 });

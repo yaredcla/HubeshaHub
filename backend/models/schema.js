@@ -26,8 +26,8 @@ const settingDefaults = [
   ["about_title", "Your direct bridge to quality China imports"],
   ["about_description", "We source broad product categories for Ethiopian households, retailers, offices, and growing businesses with clear pricing and practical support."],
   ["about_images", "[]"],
-  ["ethio_telecom", "+251 911 000 000"],
-  ["safaricom", "+251 700 000 000"],
+  ["ethio_telecom", ""],
+  ["safaricom", ""],
   ["email", "sales@example.com"],
   ["physical_address", "Addis Ababa, Ethiopia"],
   ["google_maps_link", ""],
@@ -35,6 +35,10 @@ const settingDefaults = [
   ["whatsapp_url", ""],
   ["instagram_url", ""],
   ["tiktok_url", ""],
+  ["tutorial_video_title", "How to use Habesha Hub"],
+  ["tutorial_video_description", "Watch this quick guide before submitting your cart request."],
+  ["tutorial_video_url", ""],
+  ["tutorial_video_enabled", "false"],
   ["footer_text", "Quality import products for homes, shops, and businesses across Ethiopia."],
   ["copyright", "2026 Habesha China Imports. All rights reserved."],
   ["quick_links", "[{\"label\":\"Products\",\"url\":\"products.html\"},{\"label\":\"Categories\",\"url\":\"categories.html\"},{\"label\":\"Contact\",\"url\":\"contact.html\"}]"]
@@ -177,6 +181,19 @@ async function initializeDatabase() {
   `);
 
   await query(`
+    CREATE TABLE IF NOT EXISTS contact_phone_numbers (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      label TEXT NOT NULL,
+      phone_number TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'other',
+      display_order INTEGER NOT NULL DEFAULT 0,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await query(`
     CREATE TABLE IF NOT EXISTS announcements (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       title TEXT NOT NULL,
@@ -225,6 +242,19 @@ async function seedInitialData() {
         [label, platform, url, index + 1]
       );
     }
+  }
+
+  const { rows: phoneCount } = await query("SELECT COUNT(*)::int AS count FROM contact_phone_numbers");
+  if (phoneCount[0].count === 0) {
+    const ethio = settingDefaults.find(([key]) => key === "ethio_telecom")?.[1] || "";
+    const safaricom = settingDefaults.find(([key]) => key === "safaricom")?.[1] || "";
+    await query(
+      `INSERT INTO contact_phone_numbers (label, phone_number, type, display_order)
+       VALUES
+        ('Ethio Telecom', $1, 'ethio', 1),
+        ('Safaricom', $2, 'safaricom', 2)`,
+      [ethio, safaricom]
+    );
   }
 
   const { rows: categoryCount } = await query("SELECT COUNT(*)::int AS count FROM categories");

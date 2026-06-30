@@ -116,6 +116,7 @@ async function loadSite() {
   siteState = await api.get("/api/site");
   const s = siteState.settings;
   document.title = s.browser_title || s.website_name || "China Imports";
+  setFavicon(s.favicon_url);
   document.querySelectorAll("[data-site-name]").forEach((node) => {
     node.textContent = s.website_name || "China Imports";
   });
@@ -128,9 +129,70 @@ async function loadSite() {
     node.textContent = s.announcement_banner || "";
     node.hidden = !s.announcement_banner;
   });
-  document.querySelectorAll("[data-ethio]").forEach((node) => { node.textContent = s.ethio_telecom || ""; });
-  document.querySelectorAll("[data-safaricom]").forEach((node) => { node.textContent = s.safaricom || ""; });
+  const phones = getPhoneNumbers();
+  document.querySelectorAll("[data-ethio]").forEach((node) => { node.textContent = phones.find((phone) => phone.type === "ethio")?.phone_number || s.ethio_telecom || ""; });
+  document.querySelectorAll("[data-safaricom]").forEach((node) => { node.textContent = phones.find((phone) => phone.type === "safaricom")?.phone_number || s.safaricom || ""; });
   renderFooter();
+}
+
+function setFavicon(url) {
+  if (!url) return;
+  let link = document.querySelector("link[rel='icon']");
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+  }
+  link.href = url;
+}
+
+function getPhoneNumbers() {
+  const phones = Array.isArray(siteState.phoneNumbers) ? siteState.phoneNumbers : [];
+  if (phones.length) return phones;
+  const s = siteState.settings || {};
+  return [
+    { label: "Ethio Telecom", phone_number: s.ethio_telecom, type: "ethio" },
+    { label: "Safaricom", phone_number: s.safaricom, type: "safaricom" }
+  ].filter((phone) => phone.phone_number);
+}
+
+function renderTutorial(targetSelector = null) {
+  const video = siteState.tutorialVideo;
+  if (!video?.is_visible || !video.url) return;
+  if (targetSelector) {
+    const target = document.querySelector(targetSelector);
+    if (!target) return;
+    target.innerHTML = `
+      <div class="panel">
+        <span class="pill">Tutorial</span>
+        <h2>${video.title || "How to use Habesha Hub"}</h2>
+        <p class="muted">${video.description || ""}</p>
+        <a class="btn ghost" href="${video.url}" target="_blank" rel="noreferrer">Watch on YouTube</a>
+      </div>`;
+    return;
+  }
+  const section = document.querySelector("[data-tutorial-section]");
+  if (!section) return;
+  section.hidden = false;
+  document.querySelector("[data-tutorial-title]").textContent = video.title || "How to use Habesha Hub";
+  document.querySelector("[data-tutorial-description]").textContent = video.description || "";
+  document.querySelector("[data-tutorial-video]").innerHTML = `<iframe src="${video.embed_url || video.url}" title="${video.title || "Tutorial video"}" allowfullscreen loading="lazy"></iframe>`;
+}
+
+function setupCallWidget(cartCode = "") {
+  const widget = document.querySelector("[data-call-widget]");
+  if (!widget) return;
+  const panel = widget.querySelector("[data-call-panel]");
+  const toggle = widget.querySelector("[data-call-toggle]");
+  const phones = getPhoneNumbers();
+  panel.innerHTML = `
+    <p><strong>Call us after submitting your cart.</strong></p>
+    <p class="muted">Provide your Cart ID${cartCode ? `: ${cartCode}` : " after submission"}.</p>
+    ${phones.map((phone) => `<a href="tel:${phone.phone_number}">${phone.label}: ${phone.phone_number}</a>`).join("") || `<p class="muted">No phone numbers configured yet.</p>`}
+  `;
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+  };
 }
 
 function renderFooter() {
@@ -266,6 +328,7 @@ async function initHome() {
   document.querySelector("[data-featured-products]").innerHTML = featured.items.map(productCard).join("");
   document.querySelector("[data-new-products]").innerHTML = newest.items.map(productCard).join("");
   bindAddButtons([...featured.items, ...newest.items]);
+  renderTutorial();
 }
 
 async function initProducts() {
@@ -374,6 +437,7 @@ async function initCart() {
   setupNav("cart");
   await loadSite();
   const form = document.querySelector("[data-cart-form]");
+  setupCallWidget();
   function render() {
     const cart = getCart();
     const total = cart.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0);
@@ -418,12 +482,13 @@ async function initCart() {
               quantity: item.quantity
             }))
           });
-          setCart([]);
-          render();
-          form.reset();
-          toast("Cart submitted successfully.");
-          document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${result.cart.cart_code}</strong><p>${result.message}</p></div>`;
-        });
+        setCart([]);
+        render();
+        form.reset();
+        toast("Cart submitted successfully.");
+        document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${result.cart.cart_code}</strong><p>${result.message}</p></div>`;
+        setupCallWidget(result.cart.cart_code);
+      });
       });
     } catch (error) {
       toast(error.message, "error");
@@ -442,15 +507,16 @@ async function initContact() {
     ["Instagram", s.instagram_url],
     ["TikTok", s.tiktok_url]
   ].filter((item) => item[1]);
+  const phoneRows = getPhoneNumbers().map((phone) => `<p><strong>${phone.label}:</strong> ${phone.phone_number}</p>`).join("");
   document.querySelector("[data-contact]").innerHTML = `
-    <p><strong>Ethio Telecom:</strong> ${s.ethio_telecom || ""}</p>
-    <p><strong>Safaricom:</strong> ${s.safaricom || ""}</p>
+    ${phoneRows}
     <p><strong>Email:</strong> ${s.email || ""}</p>
     <p><strong>Address:</strong> ${s.physical_address || ""}</p>
     ${s.google_maps_link ? `<p><a class="btn ghost" href="${s.google_maps_link}" target="_blank" rel="noreferrer">Open Google Maps</a></p>` : ""}
     ${socialItems.length ? `<div class="actions">${socialItems.map(([label, url]) => `<a class="btn secondary" href="${url}" target="_blank" rel="noreferrer">${label}</a>`).join("")}</div>` : ""}`;
   document.querySelector("[data-about-title]").textContent = s.about_title || "";
   document.querySelector("[data-about-description]").textContent = s.about_description || "";
+  renderTutorial("[data-tutorial-card]");
 }
 
 window.Storefront = { initHome, initProducts, initCategories, initProductDetail, initCart, initContact };

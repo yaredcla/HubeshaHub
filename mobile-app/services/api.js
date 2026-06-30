@@ -1,19 +1,33 @@
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
+const RAW_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
+const API_BASE_URL = normalizeApiBaseUrl(RAW_API_BASE_URL);
 
-if (!API_BASE_URL) {
-  console.warn("EXPO_PUBLIC_API_BASE_URL is not set. Add it to mobile-app/.env.");
+function normalizeApiBaseUrl(value) {
+  if (!value) return "";
+  return value.trim().replace(/\/$/, "").replace(/\/api$/, "");
+}
+
+export function getApiBaseUrl() {
+  return API_BASE_URL;
+}
+
+export function logApiConfiguration() {
+  if (__DEV__) {
+    console.log("Habesha Hub API base URL:", API_BASE_URL || "MISSING EXPO_PUBLIC_API_BASE_URL");
+  }
+}
+
+function requireApiBaseUrl() {
+  if (!API_BASE_URL) {
+    throw new Error("Missing EXPO_PUBLIC_API_BASE_URL. Add it to mobile-app/.env, then restart Expo with: npx expo start -c");
+  }
 }
 
 function apiUrl(path) {
-  const base = (API_BASE_URL || "").replace(/\/$/, "").replace(/\/api$/, "");
-  return `${base}${path}`;
+  requireApiBaseUrl();
+  return `${API_BASE_URL}${path}`;
 }
 
 async function request(path, options = {}) {
-  if (!API_BASE_URL) {
-    throw new Error("API base URL is not configured.");
-  }
-
   const url = apiUrl(path);
   let response;
 

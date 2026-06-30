@@ -1,10 +1,16 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { CartProvider } from "../hooks/useCart";
 import { ToastProvider } from "../components/Toast";
 import { colors } from "../services/theme";
+import { logApiConfiguration } from "../services/api";
 
 export default function RootLayout() {
+  useEffect(() => {
+    logApiConfiguration();
+  }, []);
+
   return (
     <ToastProvider>
       <CartProvider>

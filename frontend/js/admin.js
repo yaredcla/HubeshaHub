@@ -469,13 +469,17 @@ const Admin = (() => {
   async function settings() {
     shell("settings");
     const view = document.querySelector("[data-view]");
-    const s = await request("/api/admin/settings");
+    const [s, phoneNumbers] = await Promise.all([
+      request("/api/admin/settings"),
+      request("/api/admin/phone-numbers")
+    ]);
     const fields = [
       "website_name", "logo_url", "favicon_url", "browser_title", "meta_description", "seo_keywords",
       "hero_title", "hero_subtitle", "hero_button_text", "hero_button_link", "hero_background_image",
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
+      "tutorial_video_title", "tutorial_video_description", "tutorial_video_url", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
     view.innerHTML = `
@@ -485,10 +489,33 @@ const Admin = (() => {
           <div class="grid">${fields.map((field) => `<label>${field.replaceAll("_", " ")} <${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? "textarea" : "input"} class="field" name="${field}">${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? (s[field] || "") + `</textarea>` : ""}</label>`).join("")}</div>
           <div class="grid" style="margin-top:14px">
             <label>Upload Logo <input class="field" data-upload-target="logo_url" type="file" accept="image/*"></label>
+            <label>Upload Favicon <input class="field" data-upload-target="favicon_url" type="file" accept="image/*"></label>
             <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <button class="btn secondary" data-clear-setting="logo_url" type="button">Delete Logo</button>
+            <button class="btn secondary" data-clear-setting="favicon_url" type="button">Delete Favicon</button>
+            <button class="btn secondary" data-clear-tutorial type="button">Delete Tutorial Video</button>
           </div>
           <button class="btn" style="margin-top:14px" type="submit">Save Settings</button>
         </form>
+      </div>
+      <div class="panel">
+        <h2>Contact Phone Numbers</h2>
+        <form data-phone-form>
+          <input type="hidden" name="id">
+          <div class="grid">
+            <label>Label <input class="field" name="label" required placeholder="Ethio Telecom"></label>
+            <label>Phone Number <input class="field" name="phone_number" required placeholder="Enter phone number"></label>
+            <label>Type <select class="field" name="type"><option value="ethio">Ethio Telecom</option><option value="safaricom">Safaricom</option><option value="other">Other</option></select></label>
+            <label>Order <input class="field" name="display_order" type="number" value="0"></label>
+          </div>
+          <label style="margin-top:14px"><span><input type="checkbox" name="is_active" value="true" checked> Visible</span></label>
+          <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Phone</button><button class="btn secondary" data-phone-clear type="button">Clear</button></div>
+        </form>
+        <div class="table-wrap" style="margin-top:14px">
+          <table><thead><tr><th>Label</th><th>Number</th><th>Type</th><th>Visible</th><th></th></tr></thead><tbody data-phone-rows></tbody></table>
+        </div>
       </div>`;
     fields.forEach((field) => {
       const element = document.querySelector(`[name="${field}"]`);
@@ -504,6 +531,22 @@ const Admin = (() => {
         }
       };
     });
+    document.querySelectorAll("[data-clear-setting]").forEach((button) => {
+      button.onclick = () => {
+        const field = document.querySelector(`[name="${button.dataset.clearSetting}"]`);
+        if (field) field.value = "";
+        toast(`${button.dataset.clearSetting === "logo_url" ? "Logo" : "Favicon"} cleared. Save settings to apply.`);
+      };
+    });
+    document.querySelector("[data-clear-tutorial]").onclick = () => {
+      ["tutorial_video_title", "tutorial_video_description", "tutorial_video_url"].forEach((key) => {
+        const field = document.querySelector(`[name="${key}"]`);
+        if (field) field.value = "";
+      });
+      const visible = document.querySelector('[name="tutorial_video_enabled"]');
+      if (visible) visible.value = "false";
+      toast("Tutorial video cleared. Save settings to apply.");
+    };
     document.querySelector("[data-settings]").onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;
@@ -513,6 +556,75 @@ const Admin = (() => {
           await withButtonLoading(button, "Saving...", async () => {
             await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(values(form)) });
             toast("Settings saved successfully.");
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    };
+    renderPhoneRows(phoneNumbers);
+    bindPhoneForm(phoneNumbers);
+  }
+
+  function renderPhoneRows(rows) {
+    const body = document.querySelector("[data-phone-rows]");
+    if (!body) return;
+    body.innerHTML = rows.map((row) => `
+      <tr>
+        <td>${row.label}</td>
+        <td>${row.phone_number}</td>
+        <td>${row.type}</td>
+        <td>${row.is_active ? "Yes" : "No"}</td>
+        <td class="actions"><button class="btn secondary" data-phone-edit="${row.id}">Edit</button><button class="btn danger" data-phone-delete="${row.id}">Delete</button></td>
+      </tr>`).join("") || `<tr><td colspan="5">No phone numbers configured.</td></tr>`;
+  }
+
+  function bindPhoneForm(rows) {
+    const form = document.querySelector("[data-phone-form]");
+    if (!form) return;
+    document.querySelector("[data-phone-clear]").onclick = () => {
+      form.reset();
+      form.elements.id.value = "";
+      form.elements.is_active.checked = true;
+    };
+    document.querySelectorAll("[data-phone-edit]").forEach((button) => {
+      button.onclick = () => {
+        const row = rows.find((item) => item.id === button.dataset.phoneEdit);
+        if (!row) return;
+        ["id", "label", "phone_number", "type", "display_order"].forEach((key) => { form.elements[key].value = row[key] ?? ""; });
+        form.elements.is_active.checked = row.is_active;
+      };
+    });
+    document.querySelectorAll("[data-phone-delete]").forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm("Delete this phone number?")) return;
+        try {
+          await runOnce(`delete-phone-${button.dataset.phoneDelete}`, async () => {
+            await withButtonLoading(button, "Deleting...", async () => {
+              await request(`/api/admin/phone-numbers/${button.dataset.phoneDelete}`, { method: "DELETE" });
+              toast("Phone number deleted successfully.");
+              setTimeout(() => location.reload(), 450);
+            });
+          });
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      };
+    });
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      try {
+        await runOnce("save-phone", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, form.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const body = values(form);
+            body.is_active = form.elements.is_active.checked;
+            await request(`/api/admin/phone-numbers${body.id ? `/${body.id}` : ""}`, {
+              method: body.id ? "PUT" : "POST",
+              body: JSON.stringify(body)
+            });
+            toast(`Phone number ${body.id ? "updated" : "created"} successfully.`);
+            setTimeout(() => location.reload(), 450);
           });
         });
       } catch (error) {
