@@ -54,6 +54,19 @@ Open:
 - Public site: `http://localhost:3000`
 - Admin login: `http://localhost:3000/admin/login.html`
 
+Verify the public API routes:
+
+```powershell
+npm run test:public-api
+```
+
+To test a deployed Render service:
+
+```powershell
+$env:TEST_API_BASE_URL="https://china-import-ethiopia.onrender.com"
+npm run test:public-api
+```
+
 On first database run, the backend automatically creates all tables and seeds:
 
 - Username: `superadmin`

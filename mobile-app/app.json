@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Habesha Hub",
+    "slug": "habesha-hub-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "habeshahub",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.habeshahub.mobile"
+    },
+    "android": {
+      "package": "com.habeshahub.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#045f31"
+      }
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}
