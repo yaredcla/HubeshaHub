@@ -16,10 +16,12 @@ export default function CartScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [phones, setPhones] = useState([]);
+  const [phonesLoading, setPhonesLoading] = useState(true);
   const [callOpen, setCallOpen] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
+    setPhonesLoading(true);
     api.getSite()
       .then((site) => {
         const settings = site.settings || {};
@@ -27,9 +29,15 @@ export default function CartScreen() {
           { label: "Ethio Telecom", phone_number: settings.ethio_telecom, type: "ethio" },
           { label: "Safaricom", phone_number: settings.safaricom, type: "safaricom" }
         ];
-        setPhones(configured.filter((phone) => phone.phone_number));
+        const loadedPhones = configured.filter((phone) => phone.phone_number);
+        console.log("Cart screen loaded phoneNumbers:", loadedPhones);
+        setPhones(loadedPhones);
       })
-      .catch((error) => toast.show(error.message, "error"));
+      .catch((error) => {
+        console.log("Cart screen failed to load phoneNumbers:", error.message);
+        toast.show(error.message, "error");
+      })
+      .finally(() => setPhonesLoading(false));
   }, []);
 
   async function submit() {
@@ -109,19 +117,19 @@ export default function CartScreen() {
           </View>
           )}
         />
-        <Pressable style={styles.callButton} onPress={() => setCallOpen(true)}>
+        <Pressable style={({ pressed }) => [styles.callButton, pressed && styles.callButtonPressed]} onPress={() => setCallOpen(true)}>
           <Text style={styles.callButtonText}>Call Us</Text>
         </Pressable>
         <Modal visible={callOpen} transparent animationType="fade" onRequestClose={() => setCallOpen(false)}>
           <Pressable style={styles.modalBackdrop} onPress={() => setCallOpen(false)}>
-            <View style={styles.callPanel}>
+            <Pressable style={styles.callPanel} onPress={() => {}}>
               <Text style={styles.formTitle}>Call us with your Cart ID</Text>
               <Text style={styles.help}>{result?.cart?.cart_code ? `Your Cart ID is ${result.cart.cart_code}.` : "Submit your cart first, then provide the generated Cart ID."}</Text>
-              {phones.length ? phones.map((phone) => (
+              {phonesLoading ? <Text style={styles.help}>Loading phone numbers...</Text> : phones.length ? phones.map((phone) => (
                 <Button key={phone.id || phone.label} title={`${phone.label}: ${phone.phone_number}`} variant="secondary" onPress={() => Linking.openURL(`tel:${phone.phone_number}`)} />
-              )) : <Text style={styles.help}>No phone numbers configured yet.</Text>}
+              )) : <Text style={styles.help}>Phone numbers are not available yet.</Text>}
               <Button title="Close" onPress={() => setCallOpen(false)} />
-            </View>
+            </Pressable>
           </Pressable>
         </Modal>
       </View>
@@ -131,7 +139,7 @@ export default function CartScreen() {
 
 const styles = StyleSheet.create({
   screenWrap: { flex: 1 },
-  content: { padding: 16, gap: 12, paddingBottom: 30 },
+  content: { padding: 16, gap: 12, paddingBottom: 120 },
   header: { gap: 8 },
   title: { fontSize: 28, fontWeight: "900", color: colors.ink },
   total: { color: colors.green, fontSize: 18, fontWeight: "900" },
@@ -155,18 +163,21 @@ const styles = StyleSheet.create({
   callButton: {
     position: "absolute",
     left: 18,
-    bottom: 18,
+    bottom: 24,
     minHeight: 50,
     paddingHorizontal: 18,
     borderRadius: 999,
     backgroundColor: colors.green,
     justifyContent: "center",
+    alignItems: "center",
+    zIndex: 50,
     shadowColor: "#000",
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 5
+    elevation: 12
   },
+  callButtonPressed: { opacity: 0.82 },
   callButtonText: { color: "#fff", fontWeight: "900" },
   modalBackdrop: {
     flex: 1,
