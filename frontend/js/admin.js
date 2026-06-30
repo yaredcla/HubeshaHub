@@ -3,6 +3,7 @@ const Admin = (() => {
   const adminKey = "china-import-admin";
   const token = () => localStorage.getItem(tokenKey);
   const currentAdmin = () => JSON.parse(localStorage.getItem(adminKey) || "null");
+  const runningActions = new Set();
 
   async function request(path, options = {}) {
     const skipAuthRedirect = options.skipAuthRedirect === true;
@@ -20,20 +21,92 @@ const Admin = (() => {
       location.href = "login.html";
       return;
     }
-    if (!res.ok) throw new Error((await res.json()).message || "Request failed");
+    if (!res.ok) {
+      let message = "Request failed";
+      try {
+        message = (await res.json()).message || message;
+      } catch {
+        message = res.statusText || message;
+      }
+      throw new Error(message);
+    }
     return res.status === 204 ? null : res.json();
   }
 
-  function toast(message) {
+  function toast(message, type = "success") {
     let box = document.querySelector(".toast");
     if (!box) {
       box = document.createElement("div");
       box.className = "toast";
       document.body.appendChild(box);
     }
+    box.className = `toast ${type}`;
     box.textContent = message;
     box.classList.add("show");
     setTimeout(() => box.classList.remove("show"), 2600);
+  }
+
+  function pageLoader() {
+    let loader = document.querySelector(".page-loader");
+    if (!loader) {
+      loader = document.createElement("div");
+      loader.className = "page-loader";
+      loader.innerHTML = `<div class="loader-card"><span class="spinner"></span><span data-loader-text>Loading...</span></div>`;
+      document.body.appendChild(loader);
+    }
+    return loader;
+  }
+
+  function setPageLoading(isLoading, text = "Loading...") {
+    const loader = pageLoader();
+    loader.querySelector("[data-loader-text]").textContent = text;
+    loader.classList.toggle("show", isLoading);
+  }
+
+  async function withPageLoading(text, task) {
+    setPageLoading(true, text);
+    try {
+      return await task();
+    } finally {
+      setPageLoading(false);
+    }
+  }
+
+  function setButtonLoading(button, isLoading, text = "Loading...") {
+    if (!button) return;
+    if (isLoading) {
+      button.dataset.originalText = button.innerHTML;
+      button.disabled = true;
+      button.innerHTML = `<span class="btn-spinner"></span><span>${text}</span>`;
+    } else {
+      button.disabled = false;
+      if (button.dataset.originalText) button.innerHTML = button.dataset.originalText;
+      delete button.dataset.originalText;
+    }
+  }
+
+  async function withButtonLoading(button, text, task) {
+    if (button?.disabled) return null;
+    setButtonLoading(button, true, text);
+    try {
+      return await task();
+    } finally {
+      setButtonLoading(button, false);
+    }
+  }
+
+  async function runOnce(key, task) {
+    if (runningActions.has(key)) return null;
+    runningActions.add(key);
+    try {
+      return await task();
+    } finally {
+      runningActions.delete(key);
+    }
+  }
+
+  function inlineLoading(text = "Loading...") {
+    return `<div class="inline-loading"><span class="spinner"></span><span>${text}</span></div>`;
   }
 
   function protect() {
@@ -49,10 +122,16 @@ const Admin = (() => {
 
   async function uploadImage(input) {
     if (!input.files?.[0]) return "";
+    input.disabled = true;
     const form = new FormData();
     form.append("image", input.files[0]);
-    const result = await request("/api/uploads/image", { method: "POST", body: form });
-    return result.url;
+    try {
+      const result = await request("/api/uploads/image", { method: "POST", body: form });
+      toast("Image uploaded successfully.");
+      return result.url;
+    } finally {
+      input.disabled = false;
+    }
   }
 
   function values(form) {
@@ -88,16 +167,22 @@ const Admin = (() => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       try {
-        const result = await request("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify(values(form)),
-          skipAuthRedirect: true
+        await runOnce("login", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, "Logging in...", async () => {
+            const result = await request("/api/auth/login", {
+              method: "POST",
+              body: JSON.stringify(values(form)),
+              skipAuthRedirect: true
+            });
+            localStorage.setItem(tokenKey, result.token);
+            localStorage.setItem(adminKey, JSON.stringify(result.admin));
+            toast("Logged in successfully.");
+            location.href = "dashboard.html";
+          });
         });
-        localStorage.setItem(tokenKey, result.token);
-        localStorage.setItem(adminKey, JSON.stringify(result.admin));
-        location.href = "dashboard.html";
       } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
       }
     });
   }
@@ -160,20 +245,39 @@ const Admin = (() => {
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this category? Products will remain without a category.")) return;
-      await request(`/api/admin/categories/${button.dataset.delete}`, { method: "DELETE" });
-      location.reload();
+      try {
+        await runOnce(`delete-category-${button.dataset.delete}`, async () => {
+          await withButtonLoading(button, "Deleting...", async () => {
+            await request(`/api/admin/categories/${button.dataset.delete}`, { method: "DELETE" });
+            toast("Category deleted successfully.");
+            setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     });
     form.onsubmit = async (event) => {
       event.preventDefault();
-      const image = await uploadImage(document.querySelector("[data-upload]"));
-      const body = values(form);
-      body.is_featured = form.elements.is_featured.checked;
-      if (image) body.image_url = image;
-      await request(`/api/admin/categories${body.id ? `/${body.id}` : ""}`, {
-        method: body.id ? "PUT" : "POST",
-        body: JSON.stringify(body)
-      });
-      location.reload();
+      try {
+        await runOnce("save-category", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, form.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const image = await uploadImage(document.querySelector("[data-upload]"));
+            const body = values(form);
+            body.is_featured = form.elements.is_featured.checked;
+            if (image) body.image_url = image;
+            await request(`/api/admin/categories${body.id ? `/${body.id}` : ""}`, {
+              method: body.id ? "PUT" : "POST",
+              body: JSON.stringify(body)
+            });
+            toast(`Category ${body.id ? "updated" : "created"} successfully.`);
+            setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     };
   }
 
@@ -228,10 +332,14 @@ const Admin = (() => {
     const form = document.querySelector("[data-product-form]");
     document.querySelector("[data-clear]").onclick = () => form.reset();
     document.querySelector("[data-product-upload]").onchange = async (event) => {
-      const url = await uploadImage(event.target);
-      if (url) {
-        const target = form.elements.image1.value ? form.elements.image2.value ? form.elements.image3 : form.elements.image2 : form.elements.image1;
-        target.value = url;
+      try {
+        const url = await uploadImage(event.target);
+        if (url) {
+          const target = form.elements.image1.value ? form.elements.image2.value ? form.elements.image3 : form.elements.image2 : form.elements.image1;
+          target.value = url;
+        }
+      } catch (error) {
+        toast(error.message, "error");
       }
     };
     document.querySelectorAll("[data-edit]").forEach((button) => button.onclick = () => {
@@ -257,29 +365,48 @@ const Admin = (() => {
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this product?")) return;
-      await request(`/api/admin/products/${button.dataset.delete}`, { method: "DELETE" });
-      location.reload();
+      try {
+        await runOnce(`delete-product-${button.dataset.delete}`, async () => {
+          await withButtonLoading(button, "Deleting...", async () => {
+            await request(`/api/admin/products/${button.dataset.delete}`, { method: "DELETE" });
+            toast("Product deleted successfully.");
+            setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     });
     form.onsubmit = async (event) => {
       event.preventDefault();
-      const body = values(form);
-      body.is_featured = form.elements.is_featured.checked;
-      body.is_new_arrival = form.elements.is_new_arrival.checked;
-      body.is_visible = form.elements.is_visible.checked;
-      body.images = [body.image1, body.image2, body.image3].filter(Boolean).map((url) => ({ url, alt: body.name }));
       try {
-        body.variants = body.variants_json ? JSON.parse(body.variants_json) : [];
+        await runOnce("save-product", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, form.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const body = values(form);
+            body.is_featured = form.elements.is_featured.checked;
+            body.is_new_arrival = form.elements.is_new_arrival.checked;
+            body.is_visible = form.elements.is_visible.checked;
+            body.images = [body.image1, body.image2, body.image3].filter(Boolean).map((url) => ({ url, alt: body.name }));
+            try {
+              body.variants = body.variants_json ? JSON.parse(body.variants_json) : [];
+            } catch (error) {
+              toast("Variants must be valid JSON.", "error");
+              return;
+            }
+            delete body.image1; delete body.image2; delete body.image3;
+            delete body.variants_json;
+            await request(`/api/admin/products${body.id ? `/${body.id}` : ""}`, {
+              method: body.id ? "PUT" : "POST",
+              body: JSON.stringify(body)
+            });
+            toast(`Product ${body.id ? "updated" : "created"} successfully.`);
+            setTimeout(() => location.reload(), 450);
+          });
+        });
       } catch (error) {
-        toast("Variants must be valid JSON.");
-        return;
+        toast(error.message, "error");
       }
-      delete body.image1; delete body.image2; delete body.image3;
-      delete body.variants_json;
-      await request(`/api/admin/products${body.id ? `/${body.id}` : ""}`, {
-        method: body.id ? "PUT" : "POST",
-        body: JSON.stringify(body)
-      });
-      location.reload();
     };
   }
 
@@ -288,18 +415,28 @@ const Admin = (() => {
     const view = document.querySelector("[data-view]");
     view.innerHTML = `<div class="panel"><input class="field" data-search placeholder="Search cart ID, customer, or phone"></div><div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Status</th><th>Total</th><th>Customer</th><th>Date</th><th></th></tr></thead><tbody data-carts></tbody></table></div><div data-detail></div>`;
     async function render() {
-      const rows = await request(`/api/carts?search=${encodeURIComponent(document.querySelector("[data-search]").value)}`);
-      document.querySelector("[data-carts]").innerHTML = rows.map((row) => `
-        <tr><td>${row.cart_code}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td><button class="btn secondary" data-view-cart="${row.cart_code}">View</button></td></tr>`).join("");
-      document.querySelectorAll("[data-view-cart]").forEach((button) => button.onclick = () => showCart(button.dataset.viewCart));
+      const tbody = document.querySelector("[data-carts]");
+      tbody.innerHTML = `<tr><td colspan="6">${inlineLoading("Loading carts...")}</td></tr>`;
+      try {
+        const rows = await request(`/api/carts?search=${encodeURIComponent(document.querySelector("[data-search]").value)}`);
+        tbody.innerHTML = rows.map((row) => `
+          <tr><td>${row.cart_code}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td><button class="btn secondary" data-view-cart="${row.cart_code}">View</button></td></tr>`).join("") || `<tr><td colspan="6">No carts found.</td></tr>`;
+        document.querySelectorAll("[data-view-cart]").forEach((button) => button.onclick = () => showCart(button.dataset.viewCart, button));
+      } catch (error) {
+        toast(error.message, "error");
+      }
     }
     document.querySelector("[data-search]").oninput = render;
     await render();
   }
 
-  async function showCart(id) {
-    const cart = await request(`/api/carts/${id}`);
-    document.querySelector("[data-detail]").innerHTML = `
+  async function showCart(id, triggerButton) {
+    try {
+      await runOnce(`view-cart-${id}`, async () => {
+        await withButtonLoading(triggerButton, "Loading...", async () => {
+          document.querySelector("[data-detail]").innerHTML = inlineLoading("Loading cart details...");
+          const cart = await request(`/api/carts/${id}`);
+          document.querySelector("[data-detail]").innerHTML = `
       <div class="panel">
         <h2>${cart.cart_code}</h2>
         <div class="actions">
@@ -308,11 +445,25 @@ const Admin = (() => {
         </div>
         <table><thead><tr><th>Product</th><th>Variant</th><th>Unit</th><th>Qty</th><th>Total</th></tr></thead><tbody>${cart.items.map((item) => `<tr><td><div class="product-cell">${item.product_image_url ? `<img class="thumb" src="${item.product_image_url}" alt="${item.product_name}">` : `<span class="thumb"></span>`}<div><strong>${item.product_name}</strong>${item.category_name ? `<br><span class="muted">${item.category_name}</span>` : ""}${item.product_description ? `<br><span class="muted">${item.product_description.slice(0, 90)}${item.product_description.length > 90 ? "..." : ""}</span>` : ""}</div></div></td><td>${item.variant_label || ""}</td><td>${Number(item.unit_price).toLocaleString()} ETB</td><td>${item.quantity}</td><td>${(Number(item.unit_price) * item.quantity).toLocaleString()} ETB</td></tr>`).join("")}</tbody></table>
       </div>`;
-    document.querySelector("[data-status]").value = cart.status;
-    document.querySelector("[data-save-status]").onclick = async () => {
-      await request(`/api/carts/${cart.id}/status`, { method: "PATCH", body: JSON.stringify({ status: document.querySelector("[data-status]").value }) });
-      toast("Cart status updated.");
-    };
+          document.querySelector("[data-status]").value = cart.status;
+          document.querySelector("[data-save-status]").onclick = async () => {
+            const button = document.querySelector("[data-save-status]");
+            try {
+              await runOnce(`status-${cart.id}`, async () => {
+                await withButtonLoading(button, "Updating...", async () => {
+                  await request(`/api/carts/${cart.id}/status`, { method: "PATCH", body: JSON.stringify({ status: document.querySelector("[data-status]").value }) });
+                  toast("Cart status updated.");
+                });
+              });
+            } catch (error) {
+              toast(error.message, "error");
+            }
+          };
+        });
+      });
+    } catch (error) {
+      toast(error.message, "error");
+    }
   }
 
   async function settings() {
@@ -345,14 +496,28 @@ const Admin = (() => {
     });
     document.querySelectorAll("[data-upload-target]").forEach((input) => {
       input.onchange = async () => {
-        const url = await uploadImage(input);
-        if (url) document.querySelector(`[name="${input.dataset.uploadTarget}"]`).value = url;
+        try {
+          const url = await uploadImage(input);
+          if (url) document.querySelector(`[name="${input.dataset.uploadTarget}"]`).value = url;
+        } catch (error) {
+          toast(error.message, "error");
+        }
       };
     });
     document.querySelector("[data-settings]").onsubmit = async (event) => {
       event.preventDefault();
-      await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(values(event.target)) });
-      toast("Settings saved.");
+      const form = event.target;
+      try {
+        await runOnce("save-settings", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, "Saving...", async () => {
+            await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(values(form)) });
+            toast("Settings saved successfully.");
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     };
   }
 
@@ -385,16 +550,35 @@ const Admin = (() => {
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this admin?")) return;
-      await request(`/api/admin/admins/${button.dataset.delete}`, { method: "DELETE" });
-      location.reload();
+      try {
+        await runOnce(`delete-admin-${button.dataset.delete}`, async () => {
+          await withButtonLoading(button, "Deleting...", async () => {
+            await request(`/api/admin/admins/${button.dataset.delete}`, { method: "DELETE" });
+            toast("Admin deleted successfully.");
+            setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     });
     form.onsubmit = async (event) => {
       event.preventDefault();
-      const body = values(form);
-      await request(`/api/admin/admins${body.id ? `/${body.id}` : ""}`, { method: body.id ? "PUT" : "POST", body: JSON.stringify(body) });
-      location.reload();
+      try {
+        await runOnce("save-admin", async () => {
+          const button = form.querySelector('button[type="submit"]');
+          await withButtonLoading(button, form.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const body = values(form);
+            await request(`/api/admin/admins${body.id ? `/${body.id}` : ""}`, { method: body.id ? "PUT" : "POST", body: JSON.stringify(body) });
+            toast(`Admin ${body.id ? "updated" : "created"} successfully.`);
+            setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     };
   }
 
-  return { login, dashboard, products, categories, carts, settings, admins };
+  return { login, dashboard, products, categories, carts, settings, admins, withPageLoading };
 })();

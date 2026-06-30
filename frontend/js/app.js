@@ -18,6 +18,7 @@ const api = {
 const money = (value) => `${Number(value || 0).toLocaleString()} ETB`;
 const cartKey = "china-import-cart";
 let siteState = { settings: {}, socialLinks: [] };
+const runningActions = new Set();
 
 function getCart() {
   return JSON.parse(localStorage.getItem(cartKey) || "[]");
@@ -28,16 +29,80 @@ function setCart(items) {
   updateCartBadge();
 }
 
-function toast(message) {
+function toast(message, type = "success") {
   let box = document.querySelector(".toast");
   if (!box) {
     box = document.createElement("div");
     box.className = "toast";
     document.body.appendChild(box);
   }
+  box.className = `toast ${type}`;
   box.textContent = message;
   box.classList.add("show");
   setTimeout(() => box.classList.remove("show"), 2600);
+}
+
+function pageLoader() {
+  let loader = document.querySelector(".page-loader");
+  if (!loader) {
+    loader = document.createElement("div");
+    loader.className = "page-loader";
+    loader.innerHTML = `<div class="loader-card"><span class="spinner"></span><span data-loader-text>Loading...</span></div>`;
+    document.body.appendChild(loader);
+  }
+  return loader;
+}
+
+function setPageLoading(isLoading, text = "Loading...") {
+  const loader = pageLoader();
+  loader.querySelector("[data-loader-text]").textContent = text;
+  loader.classList.toggle("show", isLoading);
+}
+
+async function withPageLoading(text, task) {
+  setPageLoading(true, text);
+  try {
+    return await task();
+  } finally {
+    setPageLoading(false);
+  }
+}
+
+function setButtonLoading(button, isLoading, text = "Loading...") {
+  if (!button) return;
+  if (isLoading) {
+    button.dataset.originalText = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `<span class="btn-spinner"></span><span>${text}</span>`;
+  } else {
+    button.disabled = false;
+    if (button.dataset.originalText) button.innerHTML = button.dataset.originalText;
+    delete button.dataset.originalText;
+  }
+}
+
+async function withButtonLoading(button, text, task) {
+  if (button?.disabled) return null;
+  setButtonLoading(button, true, text);
+  try {
+    return await task();
+  } finally {
+    setButtonLoading(button, false);
+  }
+}
+
+async function runOnce(key, task) {
+  if (runningActions.has(key)) return null;
+  runningActions.add(key);
+  try {
+    return await task();
+  } finally {
+    runningActions.delete(key);
+  }
+}
+
+function inlineLoading(text = "Loading...") {
+  return `<div class="inline-loading"><span class="spinner"></span><span>${text}</span></div>`;
 }
 
 function updateCartBadge() {
@@ -172,7 +237,9 @@ function bindAddButtons(products) {
     button.addEventListener("click", () => {
       const product = products.find((item) => item.id === button.dataset.add);
       if (!product) return;
-      addProductToCart(product);
+      withButtonLoading(button, "Adding...", async () => {
+        addProductToCart(product);
+      });
     });
   });
 }
@@ -212,16 +279,23 @@ async function initProducts() {
   categorySelect.value = category;
 
   async function render(page = 1) {
-    const search = document.querySelector("[data-search]").value;
-    const selectedCategory = categorySelect.value;
-    const result = await api.get(`/api/products?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
-    document.querySelector("[data-products]").innerHTML = result.items.map(productCard).join("") || `<p class="muted">No products found.</p>`;
-    document.querySelector("[data-pagination]").innerHTML = `
-      <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
-      <span class="muted">Page ${result.page} of ${result.totalPages || 1}</span>
-      <button class="btn secondary" ${page >= result.totalPages ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
-    bindAddButtons(result.items);
-    document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
+    const list = document.querySelector("[data-products]");
+    list.innerHTML = inlineLoading("Loading products...");
+    try {
+      const search = document.querySelector("[data-search]").value;
+      const selectedCategory = categorySelect.value;
+      const result = await api.get(`/api/products?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+      list.innerHTML = result.items.map(productCard).join("") || `<p class="muted">No products found.</p>`;
+      document.querySelector("[data-pagination]").innerHTML = `
+        <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
+        <span class="muted">Page ${result.page} of ${result.totalPages || 1}</span>
+        <button class="btn secondary" ${page >= result.totalPages ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+      bindAddButtons(result.items);
+      document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
+    } catch (error) {
+      list.innerHTML = `<p class="muted">Products could not be loaded.</p>`;
+      toast(error.message, "error");
+    }
   }
   document.querySelector("[data-search]").addEventListener("input", () => render(1));
   categorySelect.addEventListener("change", () => render(1));
@@ -232,9 +306,16 @@ async function initCategories() {
   setupNav("categories");
   await loadSite();
   async function render() {
-    const search = document.querySelector("[data-search]").value;
-    const categories = await api.get(`/api/categories?search=${encodeURIComponent(search)}`);
-    document.querySelector("[data-categories]").innerHTML = categories.map(categoryCard).join("") || `<p class="muted">No categories found.</p>`;
+    const list = document.querySelector("[data-categories]");
+    list.innerHTML = inlineLoading("Loading categories...");
+    try {
+      const search = document.querySelector("[data-search]").value;
+      const categories = await api.get(`/api/categories?search=${encodeURIComponent(search)}`);
+      list.innerHTML = categories.map(categoryCard).join("") || `<p class="muted">No categories found.</p>`;
+    } catch (error) {
+      list.innerHTML = `<p class="muted">Categories could not be loaded.</p>`;
+      toast(error.message, "error");
+    }
   }
   document.querySelector("[data-search]").addEventListener("input", render);
   await render();
@@ -283,7 +364,9 @@ async function initProductDetail() {
       toast("Please choose a product option.");
       return;
     }
-    addProductToCart(product, selected);
+    withButtonLoading(document.querySelector("[data-add-detail]"), "Adding...", async () => {
+      addProductToCart(product, selected);
+    });
   });
 }
 
@@ -318,22 +401,33 @@ async function initCart() {
   }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const cart = getCart();
-    if (!cart.length) return toast("Add products before submitting.");
-    const data = new FormData(form);
-    const result = await api.post("/api/carts", {
-      customerName: data.get("customerName"),
-      customerPhone: data.get("customerPhone"),
-      note: data.get("note"),
-      items: cart.map((item) => ({
-        productId: item.productId,
-        variantId: item.variantId || null,
-        quantity: item.quantity
-      }))
-    });
-    setCart([]);
-    render();
-    document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${result.cart.cart_code}</strong><p>${result.message}</p></div>`;
+    try {
+      await runOnce("submit-cart", async () => {
+        const button = form.querySelector('button[type="submit"]');
+        await withButtonLoading(button, "Submitting...", async () => {
+          const cart = getCart();
+          if (!cart.length) return toast("Add products before submitting.", "error");
+          const data = new FormData(form);
+          const result = await api.post("/api/carts", {
+            customerName: data.get("customerName"),
+            customerPhone: data.get("customerPhone"),
+            note: data.get("note"),
+            items: cart.map((item) => ({
+              productId: item.productId,
+              variantId: item.variantId || null,
+              quantity: item.quantity
+            }))
+          });
+          setCart([]);
+          render();
+          form.reset();
+          toast("Cart submitted successfully.");
+          document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${result.cart.cart_code}</strong><p>${result.message}</p></div>`;
+        });
+      });
+    } catch (error) {
+      toast(error.message, "error");
+    }
   });
   render();
 }
