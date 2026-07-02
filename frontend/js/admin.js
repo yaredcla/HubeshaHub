@@ -474,7 +474,7 @@ const Admin = (() => {
       request("/api/admin/phone-numbers")
     ]);
     const fields = [
-      "website_name", "logo_url", "favicon_url", "browser_title", "meta_description", "seo_keywords",
+      "website_name", "logo_url", "favicon_url", "mobile_app_logo_url", "mobile_splash_screen_url", "mobile_notification_icon_url", "browser_title", "meta_description", "seo_keywords",
       "hero_title", "hero_subtitle", "hero_button_text", "hero_button_link", "hero_background_image",
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
@@ -490,11 +490,17 @@ const Admin = (() => {
           <div class="grid" style="margin-top:14px">
             <label>Upload Logo <input class="field" data-upload-target="logo_url" type="file" accept="image/*"></label>
             <label>Upload Favicon <input class="field" data-upload-target="favicon_url" type="file" accept="image/*"></label>
+            <label>Upload Mobile App Logo <input class="field" data-upload-target="mobile_app_logo_url" type="file" accept="image/*"></label>
+            <label>Upload Splash Screen <input class="field" data-upload-target="mobile_splash_screen_url" type="file" accept="image/*"></label>
+            <label>Upload Notification Icon <input class="field" data-upload-target="mobile_notification_icon_url" type="file" accept="image/png"></label>
             <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
           </div>
           <div class="actions" style="margin-top:14px">
             <button class="btn secondary" data-clear-setting="logo_url" type="button">Delete Logo</button>
             <button class="btn secondary" data-clear-setting="favicon_url" type="button">Delete Favicon</button>
+            <button class="btn secondary" data-clear-setting="mobile_app_logo_url" type="button">Delete Mobile App Logo</button>
+            <button class="btn secondary" data-clear-setting="mobile_splash_screen_url" type="button">Delete Splash Screen</button>
+            <button class="btn secondary" data-clear-setting="mobile_notification_icon_url" type="button">Delete Notification Icon</button>
             <button class="btn secondary" data-clear-tutorial type="button">Delete Tutorial Video</button>
           </div>
           <button class="btn" style="margin-top:14px" type="submit">Save Settings</button>
@@ -535,7 +541,14 @@ const Admin = (() => {
       button.onclick = () => {
         const field = document.querySelector(`[name="${button.dataset.clearSetting}"]`);
         if (field) field.value = "";
-        toast(`${button.dataset.clearSetting === "logo_url" ? "Logo" : "Favicon"} cleared. Save settings to apply.`);
+        const labels = {
+          logo_url: "Logo",
+          favicon_url: "Favicon",
+          mobile_app_logo_url: "Mobile app logo",
+          mobile_splash_screen_url: "Splash screen",
+          mobile_notification_icon_url: "Notification icon"
+        };
+        toast(`${labels[button.dataset.clearSetting] || "Asset"} cleared. Save settings to apply.`);
       };
     });
     document.querySelector("[data-clear-tutorial]").onclick = () => {

@@ -136,14 +136,18 @@ async function loadSite() {
 }
 
 function setFavicon(url) {
-  if (!url) return;
   let link = document.querySelector("link[rel='icon']");
+  if (!url) {
+    if (link) link.remove();
+    return;
+  }
   if (!link) {
     link = document.createElement("link");
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  link.href = url;
+  const separator = url.includes("?") ? "&" : "?";
+  link.href = `${url}${separator}v=${Date.now()}`;
 }
 
 function getPhoneNumbers() {

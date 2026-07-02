@@ -4,17 +4,34 @@
     "slug": "habesha-hub-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "habeshahub",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.habeshahub.mobile"
+      "bundleIdentifier": "com.habeshahub.mobile",
+      "buildNumber": "1",
+      "icon": "./assets/icon.png"
     },
     "android": {
       "package": "com.habeshahub.mobile",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#045f31"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
       }
+    },
+    "notification": {
+      "icon": "./assets/notification-icon.png",
+      "color": "#078342"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-router"
@@ -22,6 +39,9 @@
     "extra": {
       "router": {
         "origin": false
+      },
+      "eas": {
+        "projectId": "b5d06a1d-1a39-44d1-8626-a9d3db76a2b2"
       }
     }
   }
