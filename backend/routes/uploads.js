@@ -73,6 +73,21 @@ async function deleteCloudinaryVideo(publicId) {
   await cloudinary.uploader.destroy(publicId, { resource_type: "video" });
 }
 
+function cloudinaryVideoPlaybackUrl(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url.trim());
+    if (!parsed.hostname.endsWith("cloudinary.com") || !parsed.pathname.includes("/video/upload/")) {
+      return "";
+    }
+    if (parsed.pathname.match(/\.(mp4|webm|mov)$/i)) return parsed.toString();
+    parsed.pathname = `${parsed.pathname}.mp4`;
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 router.post("/image", requireAuth, upload.single("image"), async (req, res, next) => {
   try {
     assertCloudinaryReady();
@@ -101,8 +116,9 @@ router.post("/tutorial-video", requireAuth, handleVideoUpload, async (req, res, 
     const { rows } = await query("SELECT value FROM site_settings WHERE key = 'tutorial_video_public_id'");
     const oldPublicId = rows[0]?.value || "";
     const result = await uploadVideoBuffer(req.file.buffer, "china-import-ethiopia/tutorial-videos");
+    const videoUrl = cloudinaryVideoPlaybackUrl(result.secure_url) || result.secure_url || "";
     await Promise.all([
-      saveSetting("tutorial_video_cloudinary_url", result.secure_url || ""),
+      saveSetting("tutorial_video_cloudinary_url", videoUrl),
       saveSetting("tutorial_video_public_id", result.public_id || ""),
       saveSetting("tutorial_video_duration", result.duration ? String(result.duration) : ""),
       saveSetting("tutorial_video_format", result.format || ""),
@@ -115,7 +131,8 @@ router.post("/tutorial-video", requireAuth, handleVideoUpload, async (req, res, 
     }
 
     res.status(201).json({
-      url: result.secure_url,
+      url: videoUrl,
+      secure_url: videoUrl,
       publicId: result.public_id,
       duration: result.duration || null,
       format: result.format || ""

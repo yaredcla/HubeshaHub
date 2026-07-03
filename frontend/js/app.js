@@ -198,19 +198,62 @@ function youtubeEmbedUrl(url) {
   return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
 }
 
+function isCloudinaryVideoUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.hostname.endsWith("cloudinary.com") && parsed.pathname.includes("/video/upload/");
+  } catch {
+    return false;
+  }
+}
+
+function getTutorialVideoUrl(video) {
+  const settingsUrl = siteState.settings?.tutorial_video_cloudinary_url || "";
+  return [video?.video_url, video?.url, settingsUrl].find(isCloudinaryVideoUrl) || "";
+}
+
+function getTutorialPosterUrl(videoUrl, video) {
+  if (isCloudinaryVideoUrl(video?.poster_url)) return video.poster_url;
+  try {
+    const parsed = new URL(videoUrl);
+    parsed.pathname = parsed.pathname.replace(/\.(mp4|webm|mov)$/i, ".jpg");
+    if (!parsed.pathname.match(/\.jpg$/i)) parsed.pathname = `${parsed.pathname}.jpg`;
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function videoMimeType(videoUrl) {
+  if (videoUrl.match(/\.webm(\?|$)/i)) return "video/webm";
+  if (videoUrl.match(/\.mov(\?|$)/i)) return "video/quicktime";
+  return "video/mp4";
+}
+
+function isLocalDevelopment() {
+  return ["localhost", "127.0.0.1"].includes(window.location.hostname);
+}
+
 function renderTutorial(targetSelector = null) {
   const video = siteState.tutorialVideo;
   if (!video?.is_visible) return;
-  const videoUrl = video.video_url || "";
+  const videoUrl = getTutorialVideoUrl(video);
+  if (isLocalDevelopment()) {
+    console.log("Tutorial video URL from /api/site:", videoUrl || "missing");
+  }
   const title = escapeHtml(video.title || "How to use Habesha Hub");
   const description = escapeHtml(video.description || "");
   const safeVideoUrl = escapeHtml(videoUrl);
+  const posterUrl = getTutorialPosterUrl(videoUrl, video);
+  const safePosterUrl = escapeHtml(posterUrl);
+  const sourceType = videoMimeType(videoUrl);
   if (targetSelector) {
     const target = document.querySelector(targetSelector);
     if (!target) return;
     const action = videoUrl
       ? `<a class="btn ghost" href="${safeVideoUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
-      : `<div class="notice">No tutorial video has been uploaded yet.</div>`;
+      : `<div class="notice">Tutorial video is not uploaded yet.</div>`;
     target.innerHTML = `
       <div class="panel">
         <span class="pill">Tutorial</span>
@@ -234,16 +277,31 @@ function renderTutorial(targetSelector = null) {
     frame.after(help);
   }
   if (!videoUrl) {
-    frame.innerHTML = `<div class="notice">No tutorial video has been uploaded yet.</div>`;
+    frame.innerHTML = `<div class="notice">Tutorial video is not uploaded yet.</div>`;
     help.textContent = "";
     return;
   }
   frame.innerHTML = `
-    <video controls playsinline preload="metadata" title="${title}">
-      <source src="${safeVideoUrl}">
+    <div class="video-loading" data-video-loading>Loading tutorial video...</div>
+    <video controls playsinline preload="metadata" title="${title}" ${posterUrl ? `poster="${safePosterUrl}"` : ""}>
+      <source src="${safeVideoUrl}" type="${sourceType}">
       Your browser does not support the tutorial video player.
     </video>`;
   help.textContent = "";
+  const player = frame.querySelector("video");
+  const loading = frame.querySelector("[data-video-loading]");
+  player.addEventListener("loadstart", () => {
+    if (loading) loading.hidden = false;
+  });
+  player.addEventListener("loadedmetadata", () => {
+    if (loading) loading.hidden = true;
+  });
+  player.addEventListener("canplay", () => {
+    if (loading) loading.hidden = true;
+  });
+  player.addEventListener("error", () => {
+    frame.innerHTML = `<div class="notice">Video could not be loaded. Please try again later.</div>`;
+  });
 }
 
 function setupCallWidget(cartCode = "") {

@@ -39,6 +39,36 @@ function youtubeEmbedUrl(url) {
   return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
 }
 
+function cloudinaryVideoPlaybackUrl(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url.trim());
+    if (!parsed.hostname.endsWith("cloudinary.com") || !parsed.pathname.includes("/video/upload/")) {
+      return "";
+    }
+    if (parsed.pathname.match(/\.(mp4|webm|mov)$/i)) return parsed.toString();
+    parsed.pathname = `${parsed.pathname}.mp4`;
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function cloudinaryVideoPosterUrl(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url.trim());
+    if (!parsed.hostname.endsWith("cloudinary.com") || !parsed.pathname.includes("/video/upload/")) {
+      return "";
+    }
+    parsed.pathname = parsed.pathname.replace(/\.(mp4|webm|mov)$/i, ".jpg");
+    if (!parsed.pathname.match(/\.jpg$/i)) parsed.pathname = `${parsed.pathname}.jpg`;
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 async function getProductBySlugOrId(value) {
   const { rows } = await query(
     `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
@@ -84,11 +114,13 @@ router.get("/site", async (req, res, next) => {
     const safaricom = phoneNumbers.rows.find((item) => item.type === "safaricom")?.phone_number || settingsMap.safaricom || "";
     settingsMap.ethio_telecom = ethio;
     settingsMap.safaricom = safaricom;
+    const cloudinaryVideoUrl = cloudinaryVideoPlaybackUrl(settingsMap.tutorial_video_cloudinary_url || "");
     const tutorialVideo = {
       title: settingsMap.tutorial_video_title || "",
       description: settingsMap.tutorial_video_description || "",
-      url: settingsMap.tutorial_video_cloudinary_url || settingsMap.tutorial_video_url || "",
-      video_url: settingsMap.tutorial_video_cloudinary_url || "",
+      url: cloudinaryVideoUrl || settingsMap.tutorial_video_url || "",
+      video_url: cloudinaryVideoUrl,
+      poster_url: cloudinaryVideoPosterUrl(cloudinaryVideoUrl),
       video_public_id: settingsMap.tutorial_video_public_id || "",
       duration: settingsMap.tutorial_video_duration || "",
       format: settingsMap.tutorial_video_format || "",

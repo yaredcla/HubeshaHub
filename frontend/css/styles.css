@@ -273,6 +273,7 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   border: 1px solid var(--line);
   background: var(--ink);
   box-shadow: var(--shadow);
+  position: relative;
 }
 .video-frame iframe {
   width: 100%;
@@ -285,6 +286,18 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   height: 100%;
   display: block;
   background: #000;
+}
+.video-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(23, 26, 22, 0.78);
+}
+.video-loading[hidden] {
+  display: none;
 }
 .video-help {
   margin-top: 12px;
