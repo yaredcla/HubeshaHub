@@ -182,6 +182,27 @@ async function syncPhoneSettings() {
   }
 }
 
+router.delete("/carts/:id", requireSuperAdmin, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const cart = await client.query("SELECT id, cart_code FROM carts WHERE id::text = $1 OR cart_code = $1", [req.params.id]);
+    if (!cart.rows[0]) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Cart not found." });
+    }
+    await client.query("DELETE FROM cart_items WHERE cart_id = $1", [cart.rows[0].id]);
+    await client.query("DELETE FROM carts WHERE id = $1", [cart.rows[0].id]);
+    await client.query("COMMIT");
+    res.json({ message: "Cart deleted successfully.", cart_code: cart.rows[0].cart_code });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
 router.get("/categories", async (req, res, next) => {
   try {
     const { rows } = await query("SELECT * FROM categories ORDER BY display_order, name");

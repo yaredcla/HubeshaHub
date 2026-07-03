@@ -134,6 +134,31 @@ const Admin = (() => {
     }
   }
 
+  async function uploadTutorialVideo(input) {
+    const file = input.files?.[0];
+    if (!file) return null;
+    const allowedTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
+    const allowedExtensions = /\.(mp4|mov|webm)$/i;
+    const maxSize = 100 * 1024 * 1024;
+    if (!allowedTypes.has(file.type) && !allowedExtensions.test(file.name || "")) {
+      throw new Error("Please upload an MP4, MOV, or WebM video.");
+    }
+    if (file.size > maxSize) {
+      throw new Error("Tutorial video must be 100 MB or smaller.");
+    }
+    input.disabled = true;
+    const form = new FormData();
+    form.append("video", file);
+    try {
+      const result = await request("/api/uploads/tutorial-video", { method: "POST", body: form });
+      toast("Tutorial video uploaded successfully.");
+      return result;
+    } finally {
+      input.disabled = false;
+      input.value = "";
+    }
+  }
+
   function values(form) {
     const data = new FormData(form);
     return Object.fromEntries([...data.entries()].map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
@@ -437,6 +462,7 @@ const Admin = (() => {
   async function carts() {
     shell("carts");
     const view = document.querySelector("[data-view]");
+    const isSuperAdmin = currentAdmin()?.role === "super_admin";
     view.innerHTML = `<div class="panel"><input class="field" data-search placeholder="Search cart ID, customer, or phone"></div><div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Status</th><th>Total</th><th>Customer</th><th>Date</th><th></th></tr></thead><tbody data-carts></tbody></table></div><div data-detail></div>`;
     async function render() {
       const tbody = document.querySelector("[data-carts]");
@@ -444,8 +470,25 @@ const Admin = (() => {
       try {
         const rows = await request(`/api/carts?search=${encodeURIComponent(document.querySelector("[data-search]").value)}`);
         tbody.innerHTML = rows.map((row) => `
-          <tr><td>${row.cart_code}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td><button class="btn secondary" data-view-cart="${row.cart_code}">View</button></td></tr>`).join("") || `<tr><td colspan="6">No carts found.</td></tr>`;
+          <tr><td>${row.cart_code}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td class="actions"><button class="btn secondary" data-view-cart="${row.cart_code}">View</button>${isSuperAdmin ? ` <button class="btn danger" data-delete-cart="${row.id}" data-cart-code="${row.cart_code}">Delete</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">No carts found.</td></tr>`;
         document.querySelectorAll("[data-view-cart]").forEach((button) => button.onclick = () => showCart(button.dataset.viewCart, button));
+        document.querySelectorAll("[data-delete-cart]").forEach((button) => {
+          button.onclick = async () => {
+            if (!confirm(`Delete cart ${button.dataset.cartCode}? This cannot be undone.`)) return;
+            try {
+              await runOnce(`delete-cart-${button.dataset.deleteCart}`, async () => {
+                await withButtonLoading(button, "Deleting...", async () => {
+                  await request(`/api/admin/carts/${button.dataset.deleteCart}`, { method: "DELETE" });
+                  toast("Cart deleted successfully.");
+                  document.querySelector("[data-detail]").innerHTML = "";
+                  await render();
+                });
+              });
+            } catch (error) {
+              toast(error.message, "error");
+            }
+          };
+        });
       } catch (error) {
         toast(error.message, "error");
       }
@@ -503,9 +546,14 @@ const Admin = (() => {
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
-      "tutorial_video_title", "tutorial_video_description", "tutorial_video_url", "tutorial_video_enabled",
+      "tutorial_video_title", "tutorial_video_description", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
+    const tutorialVideoUrl = s.tutorial_video_cloudinary_url || "";
+    const tutorialVideoMeta = [
+      s.tutorial_video_format ? `Format: ${s.tutorial_video_format}` : "",
+      s.tutorial_video_duration ? `Duration: ${Math.round(Number(s.tutorial_video_duration))}s` : ""
+    ].filter(Boolean).join(" | ");
     view.innerHTML = `
       <div class="panel">
         <h2>Website Settings</h2>
@@ -519,13 +567,21 @@ const Admin = (() => {
             <label>Upload Notification Icon <input class="field" data-upload-target="mobile_notification_icon_url" type="file" accept="image/png"></label>
             <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
           </div>
+          <div class="panel" style="margin-top:14px">
+            <h2>Tutorial Video</h2>
+            <p class="muted">Upload an MP4, MOV, or WebM tutorial video. Maximum size: 100 MB.</p>
+            <div data-tutorial-preview>${tutorialVideoUrl ? `<video class="admin-video-preview" src="${tutorialVideoUrl}" controls playsinline preload="metadata"></video><p class="muted">${tutorialVideoMeta}</p>` : `<div class="notice">No tutorial video uploaded yet.</div>`}</div>
+            <div class="actions" style="margin-top:14px">
+              <label class="btn secondary">Upload / Replace Video <input data-tutorial-video-upload type="file" accept="video/mp4,video/quicktime,video/webm" hidden></label>
+              <button class="btn secondary" data-delete-tutorial-video type="button" ${tutorialVideoUrl ? "" : "disabled"}>Delete Tutorial Video</button>
+            </div>
+          </div>
           <div class="actions" style="margin-top:14px">
             <button class="btn secondary" data-clear-setting="logo_url" type="button">Delete Logo</button>
             <button class="btn secondary" data-clear-setting="favicon_url" type="button">Delete Favicon</button>
             <button class="btn secondary" data-clear-setting="mobile_app_logo_url" type="button">Delete Mobile App Logo</button>
             <button class="btn secondary" data-clear-setting="mobile_splash_screen_url" type="button">Delete Splash Screen</button>
             <button class="btn secondary" data-clear-setting="mobile_notification_icon_url" type="button">Delete Notification Icon</button>
-            <button class="btn secondary" data-clear-tutorial type="button">Delete Tutorial Video</button>
           </div>
           <button class="btn" style="margin-top:14px" type="submit">Save Settings</button>
         </form>
@@ -575,14 +631,45 @@ const Admin = (() => {
         toast(`${labels[button.dataset.clearSetting] || "Asset"} cleared. Save settings to apply.`);
       };
     });
-    document.querySelector("[data-clear-tutorial]").onclick = () => {
-      ["tutorial_video_title", "tutorial_video_description", "tutorial_video_url"].forEach((key) => {
-        const field = document.querySelector(`[name="${key}"]`);
-        if (field) field.value = "";
-      });
-      const visible = document.querySelector('[name="tutorial_video_enabled"]');
-      if (visible) visible.value = "false";
-      toast("Tutorial video cleared. Save settings to apply.");
+    const tutorialPreview = document.querySelector("[data-tutorial-preview]");
+    const tutorialUpload = document.querySelector("[data-tutorial-video-upload]");
+    const deleteTutorialButton = document.querySelector("[data-delete-tutorial-video]");
+    tutorialUpload.onchange = async () => {
+      try {
+        await runOnce("upload-tutorial-video", async () => {
+          const label = tutorialUpload.closest("label");
+          const textNode = [...label.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+          const originalText = textNode?.textContent || "Upload / Replace Video ";
+          label.classList.add("disabled");
+          if (textNode) textNode.textContent = "Uploading... ";
+          try {
+            const result = await uploadTutorialVideo(tutorialUpload);
+            if (!result) return;
+            tutorialPreview.innerHTML = `<video class="admin-video-preview" src="${result.url}" controls playsinline preload="metadata"></video><p class="muted">${[result.format ? `Format: ${result.format}` : "", result.duration ? `Duration: ${Math.round(Number(result.duration))}s` : ""].filter(Boolean).join(" | ")}</p>`;
+            deleteTutorialButton.disabled = false;
+          } finally {
+            label.classList.remove("disabled");
+            if (textNode) textNode.textContent = originalText;
+          }
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    };
+    deleteTutorialButton.onclick = async () => {
+      if (!confirm("Delete the uploaded tutorial video? This will also remove it from Cloudinary.")) return;
+      try {
+        await runOnce("delete-tutorial-video", async () => {
+          await withButtonLoading(deleteTutorialButton, "Deleting...", async () => {
+            await request("/api/uploads/tutorial-video", { method: "DELETE" });
+            tutorialPreview.innerHTML = `<div class="notice">No tutorial video uploaded yet.</div>`;
+            deleteTutorialButton.disabled = true;
+            toast("Tutorial video deleted successfully.");
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
     };
     document.querySelector("[data-settings]").onsubmit = async (event) => {
       event.preventDefault();
@@ -592,10 +679,6 @@ const Admin = (() => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, "Saving...", async () => {
             const payload = values(form);
-            if (payload.tutorial_video_url && !extractYouTubeVideoId(payload.tutorial_video_url)) {
-              toast("Please enter a valid YouTube watch, short, youtu.be, or embed URL for the tutorial video.", "error");
-              return;
-            }
             await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
             toast("Settings saved successfully.");
           });

@@ -200,17 +200,17 @@ function youtubeEmbedUrl(url) {
 
 function renderTutorial(targetSelector = null) {
   const video = siteState.tutorialVideo;
-  if (!video?.is_visible || !video.url) return;
-  const embedUrl = youtubeEmbedUrl(video.url) || video.embed_url;
+  if (!video?.is_visible) return;
+  const videoUrl = video.video_url || "";
   const title = escapeHtml(video.title || "How to use Habesha Hub");
   const description = escapeHtml(video.description || "");
-  const watchUrl = escapeHtml(video.url);
+  const safeVideoUrl = escapeHtml(videoUrl);
   if (targetSelector) {
     const target = document.querySelector(targetSelector);
     if (!target) return;
-    const action = embedUrl
-      ? `<a class="btn ghost" href="${watchUrl}" target="_blank" rel="noreferrer">Watch on YouTube</a>`
-      : `<div class="notice">The tutorial video link is not a valid YouTube URL. Please ask the site administrator to add a valid YouTube watch, short, youtu.be, or embed link.</div>`;
+    const action = videoUrl
+      ? `<a class="btn ghost" href="${safeVideoUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
+      : `<div class="notice">No tutorial video has been uploaded yet.</div>`;
     target.innerHTML = `
       <div class="panel">
         <span class="pill">Tutorial</span>
@@ -233,19 +233,17 @@ function renderTutorial(targetSelector = null) {
     help.dataset.tutorialHelp = "";
     frame.after(help);
   }
-  if (!embedUrl) {
-    frame.innerHTML = `<div class="notice">The tutorial video link is not a valid YouTube URL. Please ask the site administrator to add a valid YouTube watch, short, youtu.be, or embed link.</div>`;
+  if (!videoUrl) {
+    frame.innerHTML = `<div class="notice">No tutorial video has been uploaded yet.</div>`;
     help.textContent = "";
     return;
   }
   frame.innerHTML = `
-    <iframe
-      src="${embedUrl}"
-      title="${title}"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-      allowfullscreen
-      loading="lazy"></iframe>`;
-  help.textContent = "If this video says it is blocked, the YouTube owner has disabled embedding. Please use another video or enable embedding in YouTube Studio.";
+    <video controls playsinline preload="metadata" title="${title}">
+      <source src="${safeVideoUrl}">
+      Your browser does not support the tutorial video player.
+    </video>`;
+  help.textContent = "";
 }
 
 function setupCallWidget(cartCode = "") {

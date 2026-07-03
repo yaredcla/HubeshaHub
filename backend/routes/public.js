@@ -87,8 +87,14 @@ router.get("/site", async (req, res, next) => {
     const tutorialVideo = {
       title: settingsMap.tutorial_video_title || "",
       description: settingsMap.tutorial_video_description || "",
-      url: settingsMap.tutorial_video_url || "",
+      url: settingsMap.tutorial_video_cloudinary_url || settingsMap.tutorial_video_url || "",
+      video_url: settingsMap.tutorial_video_cloudinary_url || "",
+      video_public_id: settingsMap.tutorial_video_public_id || "",
+      duration: settingsMap.tutorial_video_duration || "",
+      format: settingsMap.tutorial_video_format || "",
+      youtube_url: settingsMap.tutorial_video_url || "",
       embed_url: youtubeEmbedUrl(settingsMap.tutorial_video_url || ""),
+      visible: settingsMap.tutorial_video_enabled === "true",
       is_visible: settingsMap.tutorial_video_enabled === "true"
     };
     res.json({
