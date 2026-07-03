@@ -139,6 +139,30 @@ const Admin = (() => {
     return Object.fromEntries([...data.entries()].map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
   }
 
+  function extractYouTubeVideoId(url) {
+    if (!url || typeof url !== "string") return "";
+    try {
+      const parsed = new URL(url.trim());
+      const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+      let videoId = "";
+
+      if (hostname === "youtu.be") {
+        videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
+      } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        if (parsed.pathname === "/watch") {
+          videoId = parsed.searchParams.get("v") || "";
+        } else if (parts[0] === "shorts" || parts[0] === "embed") {
+          videoId = parts[1] || "";
+        }
+      }
+
+      return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
+    } catch {
+      return "";
+    }
+  }
+
   function shell(active) {
     document.body.innerHTML = `
       <div class="layout">
@@ -567,7 +591,12 @@ const Admin = (() => {
         await runOnce("save-settings", async () => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, "Saving...", async () => {
-            await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(values(form)) });
+            const payload = values(form);
+            if (payload.tutorial_video_url && !extractYouTubeVideoId(payload.tutorial_video_url)) {
+              toast("Please enter a valid YouTube watch, short, youtu.be, or embed URL for the tutorial video.", "error");
+              return;
+            }
+            await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
             toast("Settings saved successfully.");
           });
         });

@@ -10,20 +10,33 @@ function rowsToSettings(rows) {
   }, {});
 }
 
-function youtubeEmbedUrl(url) {
-  if (!url) return "";
+function extractYouTubeVideoId(url) {
+  if (!url || typeof url !== "string") return "";
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(url.trim());
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
     let videoId = "";
-    if (parsed.hostname.includes("youtu.be")) {
-      videoId = parsed.pathname.replace("/", "");
-    } else if (parsed.hostname.includes("youtube.com")) {
-      videoId = parsed.searchParams.get("v") || parsed.pathname.split("/").filter(Boolean).pop();
+
+    if (hostname === "youtu.be") {
+      videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parsed.pathname === "/watch") {
+        videoId = parsed.searchParams.get("v") || "";
+      } else if (parts[0] === "shorts" || parts[0] === "embed") {
+        videoId = parts[1] || "";
+      }
     }
-    return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
+
+    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
   } catch {
-    return url;
+    return "";
   }
+}
+
+function youtubeEmbedUrl(url) {
+  const videoId = extractYouTubeVideoId(url);
+  return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
 }
 
 async function getProductBySlugOrId(value) {

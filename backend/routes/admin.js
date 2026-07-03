@@ -21,6 +21,30 @@ function bool(value) {
   return value === true || value === "true" || value === 1 || value === "1";
 }
 
+function extractYouTubeVideoId(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url.trim());
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    let videoId = "";
+
+    if (hostname === "youtu.be") {
+      videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parsed.pathname === "/watch") {
+        videoId = parsed.searchParams.get("v") || "";
+      } else if (parts[0] === "shorts" || parts[0] === "embed") {
+        videoId = parts[1] || "";
+      }
+    }
+
+    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
+  } catch {
+    return "";
+  }
+}
+
 async function uniqueSlug(table, base, id) {
   let slug = slugify(base) || "item";
   let candidate = slug;
@@ -69,6 +93,11 @@ router.put("/settings", async (req, res, next) => {
   try {
     const entries = Object.entries(req.body || {});
     for (const [key, value] of entries) {
+      if (key === "tutorial_video_url" && value && !extractYouTubeVideoId(value)) {
+        return res.status(400).json({
+          message: "Please enter a valid YouTube watch, short, youtu.be, or embed URL for the tutorial video."
+        });
+      }
       await query(
         `INSERT INTO site_settings (key, value, updated_at)
          VALUES ($1, $2, NOW())

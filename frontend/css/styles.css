@@ -280,6 +280,9 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   border: 0;
   display: block;
 }
+.video-help {
+  margin-top: 12px;
+}
 .call-widget {
   position: fixed;
   left: 18px;

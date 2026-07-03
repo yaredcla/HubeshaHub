@@ -160,18 +160,63 @@ function getPhoneNumbers() {
   ].filter((phone) => phone.phone_number);
 }
 
+function escapeHtml(value) {
+  return String(value || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function extractYouTubeVideoId(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url.trim());
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    let videoId = "";
+
+    if (hostname === "youtu.be") {
+      videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parsed.pathname === "/watch") {
+        videoId = parsed.searchParams.get("v") || "";
+      } else if (parts[0] === "shorts" || parts[0] === "embed") {
+        videoId = parts[1] || "";
+      }
+    }
+
+    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
+  } catch {
+    return "";
+  }
+}
+
+function youtubeEmbedUrl(url) {
+  const videoId = extractYouTubeVideoId(url);
+  return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
+}
+
 function renderTutorial(targetSelector = null) {
   const video = siteState.tutorialVideo;
   if (!video?.is_visible || !video.url) return;
+  const embedUrl = youtubeEmbedUrl(video.url) || video.embed_url;
+  const title = escapeHtml(video.title || "How to use Habesha Hub");
+  const description = escapeHtml(video.description || "");
+  const watchUrl = escapeHtml(video.url);
   if (targetSelector) {
     const target = document.querySelector(targetSelector);
     if (!target) return;
+    const action = embedUrl
+      ? `<a class="btn ghost" href="${watchUrl}" target="_blank" rel="noreferrer">Watch on YouTube</a>`
+      : `<div class="notice">The tutorial video link is not a valid YouTube URL. Please ask the site administrator to add a valid YouTube watch, short, youtu.be, or embed link.</div>`;
     target.innerHTML = `
       <div class="panel">
         <span class="pill">Tutorial</span>
-        <h2>${video.title || "How to use Habesha Hub"}</h2>
-        <p class="muted">${video.description || ""}</p>
-        <a class="btn ghost" href="${video.url}" target="_blank" rel="noreferrer">Watch on YouTube</a>
+        <h2>${title}</h2>
+        <p class="muted">${description}</p>
+        ${action}
       </div>`;
     return;
   }
@@ -180,7 +225,27 @@ function renderTutorial(targetSelector = null) {
   section.hidden = false;
   document.querySelector("[data-tutorial-title]").textContent = video.title || "How to use Habesha Hub";
   document.querySelector("[data-tutorial-description]").textContent = video.description || "";
-  document.querySelector("[data-tutorial-video]").innerHTML = `<iframe src="${video.embed_url || video.url}" title="${video.title || "Tutorial video"}" allowfullscreen loading="lazy"></iframe>`;
+  const frame = document.querySelector("[data-tutorial-video]");
+  let help = document.querySelector("[data-tutorial-help]");
+  if (!help) {
+    help = document.createElement("p");
+    help.className = "muted video-help";
+    help.dataset.tutorialHelp = "";
+    frame.after(help);
+  }
+  if (!embedUrl) {
+    frame.innerHTML = `<div class="notice">The tutorial video link is not a valid YouTube URL. Please ask the site administrator to add a valid YouTube watch, short, youtu.be, or embed link.</div>`;
+    help.textContent = "";
+    return;
+  }
+  frame.innerHTML = `
+    <iframe
+      src="${embedUrl}"
+      title="${title}"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+      allowfullscreen
+      loading="lazy"></iframe>`;
+  help.textContent = "If this video says it is blocked, the YouTube owner has disabled embedding. Please use another video or enable embedding in YouTube Studio.";
 }
 
 function setupCallWidget(cartCode = "") {
