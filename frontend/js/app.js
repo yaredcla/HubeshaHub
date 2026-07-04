@@ -169,162 +169,34 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function extractYouTubeVideoId(url) {
-  if (!url || typeof url !== "string") return "";
-  try {
-    const parsed = new URL(url.trim());
-    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
-    let videoId = "";
-
-    if (hostname === "youtu.be") {
-      videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
-    } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
-      const parts = parsed.pathname.split("/").filter(Boolean);
-      if (parsed.pathname === "/watch") {
-        videoId = parsed.searchParams.get("v") || "";
-      } else if (parts[0] === "shorts" || parts[0] === "embed") {
-        videoId = parts[1] || "";
-      }
-    }
-
-    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
-  } catch {
-    return "";
-  }
-}
-
-function youtubeEmbedUrl(url) {
-  const videoId = extractYouTubeVideoId(url);
-  return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
-}
-
-function isCloudinaryVideoUrl(url) {
-  if (!url || typeof url !== "string") return false;
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.hostname.endsWith("cloudinary.com") && parsed.pathname.includes("/video/upload/");
-  } catch {
-    return false;
-  }
-}
-
-function getTutorialVideoUrl(video) {
-  const settingsUrl = siteState.settings?.tutorial_video_cloudinary_url || "";
-  return [video?.video_url, video?.url, settingsUrl].find(isCloudinaryVideoUrl) || "";
-}
-
-function getTutorialYouTubeEmbedUrl(video) {
-  return video?.embed_url || youtubeEmbedUrl(video?.youtube_url || video?.url || siteState.settings?.tutorial_video_url || "");
-}
-
-function getTutorialPosterUrl(videoUrl, video) {
-  if (isCloudinaryVideoUrl(video?.poster_url)) return video.poster_url;
-  try {
-    const parsed = new URL(videoUrl);
-    parsed.pathname = parsed.pathname.replace(/\.(mp4|webm|mov)$/i, ".jpg");
-    if (!parsed.pathname.match(/\.jpg$/i)) parsed.pathname = `${parsed.pathname}.jpg`;
-    return parsed.toString();
-  } catch {
-    return "";
-  }
-}
-
-function videoMimeType(videoUrl) {
-  if (videoUrl.match(/\.webm(\?|$)/i)) return "video/webm";
-  if (videoUrl.match(/\.mov(\?|$)/i)) return "video/quicktime";
-  return "video/mp4";
-}
-
-function isLocalDevelopment() {
-  return ["localhost", "127.0.0.1"].includes(window.location.hostname);
-}
-
 function renderTutorial(targetSelector = null) {
   const video = siteState.tutorialVideo;
-  if (!video?.is_visible) return;
-  const videoUrl = getTutorialVideoUrl(video);
-  const youtubeFallbackUrl = getTutorialYouTubeEmbedUrl(video);
-  if (isLocalDevelopment()) {
-    console.log("Tutorial video URL from /api/site:", videoUrl || "missing");
-    console.log("Tutorial YouTube fallback URL from /api/site:", youtubeFallbackUrl || "missing");
-  }
-  const title = escapeHtml(video.title || "How to use Habesha Hub");
-  const description = escapeHtml(video.description || "");
-  const safeVideoUrl = escapeHtml(videoUrl);
-  const safeYouTubeFallbackUrl = escapeHtml(youtubeFallbackUrl);
-  const posterUrl = getTutorialPosterUrl(videoUrl, video);
-  const safePosterUrl = escapeHtml(posterUrl);
-  const sourceType = videoMimeType(videoUrl);
+  const tutorialUrl = video?.url || siteState.tutorial_url || siteState.settings?.tutorial_video_url || "";
+  const isVisible = video?.is_visible || siteState.tutorial_visible;
+  const title = escapeHtml(video?.title || siteState.tutorial_title || "How to use Habesha Hub");
+  const description = escapeHtml(video?.description || siteState.tutorial_description || "");
+  const buttonText = escapeHtml(video?.button_text || siteState.tutorial_button_text || "Press here for tutorial on how to use Habesha Hub");
+  const safeTutorialUrl = escapeHtml(tutorialUrl);
+  if (!isVisible || !tutorialUrl) return;
   if (targetSelector) {
     const target = document.querySelector(targetSelector);
     if (!target) return;
-    const action = videoUrl
-      ? `<a class="btn ghost" href="${safeVideoUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
-      : youtubeFallbackUrl
-        ? `<a class="btn ghost" href="${safeYouTubeFallbackUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
-        : `<div class="notice">Tutorial video is not uploaded yet.</div>`;
     target.innerHTML = `
       <div class="panel">
         <span class="pill">Tutorial</span>
         <h2>${title}</h2>
         <p class="muted">${description}</p>
-        ${action}
+        <a class="btn tutorial-link-button" href="${safeTutorialUrl}" target="_blank" rel="noopener noreferrer">${buttonText}</a>
       </div>`;
     return;
   }
   const section = document.querySelector("[data-tutorial-section]");
   if (!section) return;
   section.hidden = false;
-  document.querySelector("[data-tutorial-title]").textContent = video.title || "How to use Habesha Hub";
-  document.querySelector("[data-tutorial-description]").textContent = video.description || "";
+  document.querySelector("[data-tutorial-title]").textContent = video?.title || siteState.tutorial_title || "How to use Habesha Hub";
+  document.querySelector("[data-tutorial-description]").textContent = video?.description || siteState.tutorial_description || "";
   const frame = document.querySelector("[data-tutorial-video]");
-  let help = document.querySelector("[data-tutorial-help]");
-  if (!help) {
-    help = document.createElement("p");
-    help.className = "muted video-help";
-    help.dataset.tutorialHelp = "";
-    frame.after(help);
-  }
-  function renderYouTubeFallback() {
-    if (!youtubeFallbackUrl) return false;
-    frame.innerHTML = `
-      <iframe
-        src="${escapeHtml(youtubeFallbackUrl)}"
-        title="${title}"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-        allowfullscreen
-        loading="lazy"></iframe>`;
-    help.textContent = "Showing the YouTube fallback because the uploaded tutorial video is not available.";
-    return true;
-  }
-  if (!videoUrl) {
-    if (renderYouTubeFallback()) return;
-    frame.innerHTML = `<div class="notice">Tutorial video is not uploaded yet.</div>`;
-    help.textContent = "";
-    return;
-  }
-  frame.innerHTML = `
-    <div class="video-loading" data-video-loading>Loading tutorial video...</div>
-    <video controls playsinline preload="metadata" title="${title}" ${posterUrl ? `poster="${safePosterUrl}"` : ""}>
-      <source src="${safeVideoUrl}" type="${sourceType}">
-      Your browser does not support the tutorial video player.
-    </video>`;
-  help.textContent = "";
-  const player = frame.querySelector("video");
-  const loading = frame.querySelector("[data-video-loading]");
-  player.addEventListener("loadstart", () => {
-    if (loading) loading.hidden = false;
-  });
-  player.addEventListener("loadedmetadata", () => {
-    if (loading) loading.hidden = true;
-  });
-  player.addEventListener("canplay", () => {
-    if (loading) loading.hidden = true;
-  });
-  player.addEventListener("error", () => {
-    if (renderYouTubeFallback()) return;
-    frame.innerHTML = `<div class="notice">Video could not be loaded. Please try again later.</div>`;
-  });
+  frame.innerHTML = `<a class="btn tutorial-link-button" href="${safeTutorialUrl}" target="_blank" rel="noopener noreferrer">${buttonText}</a>`;
 }
 
 function setupCallWidget(cartCode = "") {

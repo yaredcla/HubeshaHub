@@ -10,65 +10,6 @@ function rowsToSettings(rows) {
   }, {});
 }
 
-function extractYouTubeVideoId(url) {
-  if (!url || typeof url !== "string") return "";
-  try {
-    const parsed = new URL(url.trim());
-    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
-    let videoId = "";
-
-    if (hostname === "youtu.be") {
-      videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
-    } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
-      const parts = parsed.pathname.split("/").filter(Boolean);
-      if (parsed.pathname === "/watch") {
-        videoId = parsed.searchParams.get("v") || "";
-      } else if (parts[0] === "shorts" || parts[0] === "embed") {
-        videoId = parts[1] || "";
-      }
-    }
-
-    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
-  } catch {
-    return "";
-  }
-}
-
-function youtubeEmbedUrl(url) {
-  const videoId = extractYouTubeVideoId(url);
-  return videoId ? `https://www.youtube.com/embed/${videoId}` : "";
-}
-
-function cloudinaryVideoPlaybackUrl(url) {
-  if (!url || typeof url !== "string") return "";
-  try {
-    const parsed = new URL(url.trim());
-    if (!parsed.hostname.endsWith("cloudinary.com") || !parsed.pathname.includes("/video/upload/")) {
-      return "";
-    }
-    if (parsed.pathname.match(/\.(mp4|webm|mov)$/i)) return parsed.toString();
-    parsed.pathname = `${parsed.pathname}.mp4`;
-    return parsed.toString();
-  } catch {
-    return "";
-  }
-}
-
-function cloudinaryVideoPosterUrl(url) {
-  if (!url || typeof url !== "string") return "";
-  try {
-    const parsed = new URL(url.trim());
-    if (!parsed.hostname.endsWith("cloudinary.com") || !parsed.pathname.includes("/video/upload/")) {
-      return "";
-    }
-    parsed.pathname = parsed.pathname.replace(/\.(mp4|webm|mov)$/i, ".jpg");
-    if (!parsed.pathname.match(/\.jpg$/i)) parsed.pathname = `${parsed.pathname}.jpg`;
-    return parsed.toString();
-  } catch {
-    return "";
-  }
-}
-
 async function getProductBySlugOrId(value) {
   const { rows } = await query(
     `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
@@ -114,26 +55,29 @@ router.get("/site", async (req, res, next) => {
     const safaricom = phoneNumbers.rows.find((item) => item.type === "safaricom")?.phone_number || settingsMap.safaricom || "";
     settingsMap.ethio_telecom = ethio;
     settingsMap.safaricom = safaricom;
-    const cloudinaryVideoUrl = cloudinaryVideoPlaybackUrl(settingsMap.tutorial_video_cloudinary_url || "");
+    const tutorialVisible = settingsMap.tutorial_video_enabled === "true";
+    const tutorialUrl = settingsMap.tutorial_video_url || "";
+    const tutorialTitle = settingsMap.tutorial_video_title || "";
+    const tutorialDescription = settingsMap.tutorial_video_description || "";
+    const tutorialButtonText = settingsMap.tutorial_button_text || "Press here for tutorial on how to use Habesha Hub";
     const tutorialVideo = {
-      title: settingsMap.tutorial_video_title || "",
-      description: settingsMap.tutorial_video_description || "",
-      url: cloudinaryVideoUrl || settingsMap.tutorial_video_url || "",
-      video_url: cloudinaryVideoUrl,
-      poster_url: cloudinaryVideoPosterUrl(cloudinaryVideoUrl),
-      video_public_id: settingsMap.tutorial_video_public_id || "",
-      duration: settingsMap.tutorial_video_duration || "",
-      format: settingsMap.tutorial_video_format || "",
-      youtube_url: settingsMap.tutorial_video_url || "",
-      embed_url: youtubeEmbedUrl(settingsMap.tutorial_video_url || ""),
-      visible: settingsMap.tutorial_video_enabled === "true",
-      is_visible: settingsMap.tutorial_video_enabled === "true"
+      title: tutorialTitle,
+      description: tutorialDescription,
+      button_text: tutorialButtonText,
+      url: tutorialUrl,
+      visible: tutorialVisible,
+      is_visible: tutorialVisible
     };
     res.json({
       settings: settingsMap,
       socialLinks: socialLinks.rows,
       announcements: announcements.rows,
       phoneNumbers: phoneNumbers.rows,
+      tutorial_title: tutorialTitle,
+      tutorial_description: tutorialDescription,
+      tutorial_button_text: tutorialButtonText,
+      tutorial_url: tutorialUrl,
+      tutorial_visible: tutorialVisible,
       tutorialVideo
     });
   } catch (error) {

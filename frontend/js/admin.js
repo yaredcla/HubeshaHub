@@ -134,57 +134,18 @@ const Admin = (() => {
     }
   }
 
-  async function uploadTutorialVideo(input) {
-    const file = input.files?.[0];
-    if (!file) return null;
-    const allowedTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
-    const allowedExtensions = /\.(mp4|mov|webm)$/i;
-    const maxSize = 100 * 1024 * 1024;
-    if (!allowedTypes.has(file.type) && !allowedExtensions.test(file.name || "")) {
-      throw new Error("Please upload an MP4, MOV, or WebM video.");
-    }
-    if (file.size > maxSize) {
-      throw new Error("Tutorial video must be 100 MB or smaller.");
-    }
-    input.disabled = true;
-    const form = new FormData();
-    form.append("video", file);
-    try {
-      const result = await request("/api/uploads/tutorial-video", { method: "POST", body: form });
-      toast("Tutorial video uploaded successfully.");
-      return result;
-    } finally {
-      input.disabled = false;
-      input.value = "";
-    }
-  }
-
   function values(form) {
     const data = new FormData(form);
     return Object.fromEntries([...data.entries()].map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
   }
 
-  function extractYouTubeVideoId(url) {
-    if (!url || typeof url !== "string") return "";
+  function isValidExternalUrl(url) {
+    if (!url || typeof url !== "string") return false;
     try {
       const parsed = new URL(url.trim());
-      const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
-      let videoId = "";
-
-      if (hostname === "youtu.be") {
-        videoId = parsed.pathname.split("/").filter(Boolean)[0] || "";
-      } else if (hostname === "youtube.com" || hostname.endsWith(".youtube.com")) {
-        const parts = parsed.pathname.split("/").filter(Boolean);
-        if (parsed.pathname === "/watch") {
-          videoId = parsed.searchParams.get("v") || "";
-        } else if (parts[0] === "shorts" || parts[0] === "embed") {
-          videoId = parts[1] || "";
-        }
-      }
-
-      return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : "";
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
     } catch {
-      return "";
+      return false;
     }
   }
 
@@ -546,14 +507,9 @@ const Admin = (() => {
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
-      "tutorial_video_title", "tutorial_video_description", "tutorial_video_url", "tutorial_video_enabled",
+      "tutorial_video_title", "tutorial_video_description", "tutorial_button_text", "tutorial_video_url", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
-    const tutorialVideoUrl = s.tutorial_video_cloudinary_url || "";
-    const tutorialVideoMeta = [
-      s.tutorial_video_format ? `Format: ${s.tutorial_video_format}` : "",
-      s.tutorial_video_duration ? `Duration: ${Math.round(Number(s.tutorial_video_duration))}s` : ""
-    ].filter(Boolean).join(" | ");
     view.innerHTML = `
       <div class="panel">
         <h2>Website Settings</h2>
@@ -568,14 +524,8 @@ const Admin = (() => {
             <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
           </div>
           <div class="panel" style="margin-top:14px">
-            <h2>Tutorial Video</h2>
-            <p class="muted">Upload an MP4, MOV, or WebM tutorial video. Maximum size: 100 MB.</p>
-            <p class="muted">Optional: add a YouTube fallback URL in the tutorial video url field above. It will be used if no Cloudinary video is uploaded or if the uploaded video fails to load.</p>
-            <div data-tutorial-preview>${tutorialVideoUrl ? `<video class="admin-video-preview" src="${tutorialVideoUrl}" controls playsinline preload="metadata"></video><p class="muted">${tutorialVideoMeta}</p>` : `<div class="notice">No tutorial video uploaded yet.</div>`}</div>
-            <div class="actions" style="margin-top:14px">
-              <label class="btn secondary">Upload / Replace Video <input data-tutorial-video-upload type="file" accept="video/mp4,video/quicktime,video/webm" hidden></label>
-              <button class="btn secondary" data-delete-tutorial-video type="button" ${tutorialVideoUrl ? "" : "disabled"}>Delete Tutorial Video</button>
-            </div>
+            <h2>Tutorial Link</h2>
+            <p class="muted">Set any external tutorial link. It can be YouTube, Cloudinary, TikTok, Telegram, Google Drive, or another valid URL.</p>
           </div>
           <div class="actions" style="margin-top:14px">
             <button class="btn secondary" data-clear-setting="logo_url" type="button">Delete Logo</button>
@@ -632,46 +582,6 @@ const Admin = (() => {
         toast(`${labels[button.dataset.clearSetting] || "Asset"} cleared. Save settings to apply.`);
       };
     });
-    const tutorialPreview = document.querySelector("[data-tutorial-preview]");
-    const tutorialUpload = document.querySelector("[data-tutorial-video-upload]");
-    const deleteTutorialButton = document.querySelector("[data-delete-tutorial-video]");
-    tutorialUpload.onchange = async () => {
-      try {
-        await runOnce("upload-tutorial-video", async () => {
-          const label = tutorialUpload.closest("label");
-          const textNode = [...label.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
-          const originalText = textNode?.textContent || "Upload / Replace Video ";
-          label.classList.add("disabled");
-          if (textNode) textNode.textContent = "Uploading... ";
-          try {
-            const result = await uploadTutorialVideo(tutorialUpload);
-            if (!result) return;
-            tutorialPreview.innerHTML = `<video class="admin-video-preview" src="${result.url}" controls playsinline preload="metadata"></video><p class="muted">${[result.format ? `Format: ${result.format}` : "", result.duration ? `Duration: ${Math.round(Number(result.duration))}s` : ""].filter(Boolean).join(" | ")}</p>`;
-            deleteTutorialButton.disabled = false;
-          } finally {
-            label.classList.remove("disabled");
-            if (textNode) textNode.textContent = originalText;
-          }
-        });
-      } catch (error) {
-        toast(error.message, "error");
-      }
-    };
-    deleteTutorialButton.onclick = async () => {
-      if (!confirm("Delete the uploaded tutorial video? This will also remove it from Cloudinary.")) return;
-      try {
-        await runOnce("delete-tutorial-video", async () => {
-          await withButtonLoading(deleteTutorialButton, "Deleting...", async () => {
-            await request("/api/uploads/tutorial-video", { method: "DELETE" });
-            tutorialPreview.innerHTML = `<div class="notice">No tutorial video uploaded yet.</div>`;
-            deleteTutorialButton.disabled = true;
-            toast("Tutorial video deleted successfully.");
-          });
-        });
-      } catch (error) {
-        toast(error.message, "error");
-      }
-    };
     document.querySelector("[data-settings]").onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;
@@ -680,8 +590,8 @@ const Admin = (() => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, "Saving...", async () => {
             const payload = values(form);
-            if (payload.tutorial_video_url && !extractYouTubeVideoId(payload.tutorial_video_url)) {
-              toast("Please enter a valid YouTube watch, short, youtu.be, or embed URL for the fallback tutorial video.", "error");
+            if (payload.tutorial_video_url && !isValidExternalUrl(payload.tutorial_video_url)) {
+              toast("Please enter a valid tutorial link starting with http:// or https://.", "error");
               return;
             }
             await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
