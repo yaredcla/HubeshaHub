@@ -213,6 +213,10 @@ function getTutorialVideoUrl(video) {
   return [video?.video_url, video?.url, settingsUrl].find(isCloudinaryVideoUrl) || "";
 }
 
+function getTutorialYouTubeEmbedUrl(video) {
+  return video?.embed_url || youtubeEmbedUrl(video?.youtube_url || video?.url || siteState.settings?.tutorial_video_url || "");
+}
+
 function getTutorialPosterUrl(videoUrl, video) {
   if (isCloudinaryVideoUrl(video?.poster_url)) return video.poster_url;
   try {
@@ -239,12 +243,15 @@ function renderTutorial(targetSelector = null) {
   const video = siteState.tutorialVideo;
   if (!video?.is_visible) return;
   const videoUrl = getTutorialVideoUrl(video);
+  const youtubeFallbackUrl = getTutorialYouTubeEmbedUrl(video);
   if (isLocalDevelopment()) {
     console.log("Tutorial video URL from /api/site:", videoUrl || "missing");
+    console.log("Tutorial YouTube fallback URL from /api/site:", youtubeFallbackUrl || "missing");
   }
   const title = escapeHtml(video.title || "How to use Habesha Hub");
   const description = escapeHtml(video.description || "");
   const safeVideoUrl = escapeHtml(videoUrl);
+  const safeYouTubeFallbackUrl = escapeHtml(youtubeFallbackUrl);
   const posterUrl = getTutorialPosterUrl(videoUrl, video);
   const safePosterUrl = escapeHtml(posterUrl);
   const sourceType = videoMimeType(videoUrl);
@@ -253,7 +260,9 @@ function renderTutorial(targetSelector = null) {
     if (!target) return;
     const action = videoUrl
       ? `<a class="btn ghost" href="${safeVideoUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
-      : `<div class="notice">Tutorial video is not uploaded yet.</div>`;
+      : youtubeFallbackUrl
+        ? `<a class="btn ghost" href="${safeYouTubeFallbackUrl}" target="_blank" rel="noreferrer">Watch Tutorial</a>`
+        : `<div class="notice">Tutorial video is not uploaded yet.</div>`;
     target.innerHTML = `
       <div class="panel">
         <span class="pill">Tutorial</span>
@@ -276,7 +285,20 @@ function renderTutorial(targetSelector = null) {
     help.dataset.tutorialHelp = "";
     frame.after(help);
   }
+  function renderYouTubeFallback() {
+    if (!youtubeFallbackUrl) return false;
+    frame.innerHTML = `
+      <iframe
+        src="${escapeHtml(youtubeFallbackUrl)}"
+        title="${title}"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowfullscreen
+        loading="lazy"></iframe>`;
+    help.textContent = "Showing the YouTube fallback because the uploaded tutorial video is not available.";
+    return true;
+  }
   if (!videoUrl) {
+    if (renderYouTubeFallback()) return;
     frame.innerHTML = `<div class="notice">Tutorial video is not uploaded yet.</div>`;
     help.textContent = "";
     return;
@@ -300,6 +322,7 @@ function renderTutorial(targetSelector = null) {
     if (loading) loading.hidden = true;
   });
   player.addEventListener("error", () => {
+    if (renderYouTubeFallback()) return;
     frame.innerHTML = `<div class="notice">Video could not be loaded. Please try again later.</div>`;
   });
 }

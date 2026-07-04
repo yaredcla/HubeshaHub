@@ -546,7 +546,7 @@ const Admin = (() => {
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
-      "tutorial_video_title", "tutorial_video_description", "tutorial_video_enabled",
+      "tutorial_video_title", "tutorial_video_description", "tutorial_video_url", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
     const tutorialVideoUrl = s.tutorial_video_cloudinary_url || "";
@@ -570,6 +570,7 @@ const Admin = (() => {
           <div class="panel" style="margin-top:14px">
             <h2>Tutorial Video</h2>
             <p class="muted">Upload an MP4, MOV, or WebM tutorial video. Maximum size: 100 MB.</p>
+            <p class="muted">Optional: add a YouTube fallback URL in the tutorial video url field above. It will be used if no Cloudinary video is uploaded or if the uploaded video fails to load.</p>
             <div data-tutorial-preview>${tutorialVideoUrl ? `<video class="admin-video-preview" src="${tutorialVideoUrl}" controls playsinline preload="metadata"></video><p class="muted">${tutorialVideoMeta}</p>` : `<div class="notice">No tutorial video uploaded yet.</div>`}</div>
             <div class="actions" style="margin-top:14px">
               <label class="btn secondary">Upload / Replace Video <input data-tutorial-video-upload type="file" accept="video/mp4,video/quicktime,video/webm" hidden></label>
@@ -679,6 +680,10 @@ const Admin = (() => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, "Saving...", async () => {
             const payload = values(form);
+            if (payload.tutorial_video_url && !extractYouTubeVideoId(payload.tutorial_video_url)) {
+              toast("Please enter a valid YouTube watch, short, youtu.be, or embed URL for the fallback tutorial video.", "error");
+              return;
+            }
             await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
             toast("Settings saved successfully.");
           });
