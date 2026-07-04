@@ -19,6 +19,39 @@ const money = (value) => `${Number(value || 0).toLocaleString()} ETB`;
 const cartKey = "china-import-cart";
 let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
+const productPreviewStore = new Map();
+const imagePreviewState = { images: [], index: 0, zoom: 1, title: "" };
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function getProductPreviewKey(product) {
+  return String(product?.id || product?.slug || product?.name || "");
+}
+
+function getProductImages(product) {
+  return (Array.isArray(product?.images) ? product.images : [])
+    .filter((image) => image?.url)
+    .map((image, index) => ({
+      url: image.url,
+      alt: image.alt || product.name || `Product image ${index + 1}`
+    }));
+}
+
+function registerProductPreview(product) {
+  const key = getProductPreviewKey(product);
+  const images = getProductImages(product);
+  if (key && images.length) {
+    productPreviewStore.set(key, { title: product.name || "Product image", images });
+  }
+  return { key, images };
+}
 
 function getCart() {
   return JSON.parse(localStorage.getItem(cartKey) || "[]");
@@ -255,17 +288,23 @@ function setupNav(active) {
 }
 
 function productCard(product) {
-  const image = product.images?.[0]?.url || "";
+  const { key, images } = registerProductPreview(product);
+  const image = images[0]?.url || "";
   const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
+  const description = product.description || "";
   return `
     <article class="card">
-      <a href="product.html?id=${product.slug}">
-        <img class="card-media" src="${image}" alt="${product.name}">
-      </a>
+      ${image
+        ? `<button class="product-media-button" data-preview-product="${escapeHtml(key)}" type="button" aria-label="Preview ${escapeHtml(product.name)}">
+            <img class="card-media" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy">
+          </button>`
+        : `<a class="product-media-link" href="product.html?id=${product.slug}">
+            <div class="card-media image-placeholder">Image unavailable</div>
+          </a>`}
       <div class="card-body">
         <span class="pill">${product.category_name || "General"}</span>
         <h3><a href="product.html?id=${product.slug}">${product.name}</a></h3>
-        <p class="muted">${product.description.slice(0, 92)}${product.description.length > 92 ? "..." : ""}</p>
+        <p class="muted">${description.slice(0, 92)}${description.length > 92 ? "..." : ""}</p>
         <p class="price">${money(product.price)}</p>
         ${hasVariants
           ? `<a class="btn" href="product.html?id=${product.slug}">Choose Options</a>`
@@ -348,7 +387,117 @@ async function initHome() {
   document.querySelector("[data-featured-products]").innerHTML = featured.items.map(productCard).join("");
   document.querySelector("[data-new-products]").innerHTML = newest.items.map(productCard).join("");
   bindAddButtons([...featured.items, ...newest.items]);
+  bindProductImagePreviews([...featured.items, ...newest.items]);
   renderTutorial();
+}
+
+function ensureImagePreviewModal() {
+  let modal = document.querySelector("[data-image-preview-modal]");
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.className = "image-preview-modal";
+  modal.setAttribute("data-image-preview-modal", "");
+  modal.hidden = true;
+  modal.innerHTML = `
+    <div class="image-preview-shell" role="dialog" aria-modal="true" aria-label="Product image preview">
+      <button class="image-preview-close" data-image-preview-close type="button">Close</button>
+      <button class="image-preview-nav prev" data-image-preview-prev type="button" aria-label="Previous image">Previous</button>
+      <div class="image-preview-stage" data-image-preview-stage>
+        <img data-image-preview-img alt="">
+        <div class="image-preview-error" data-image-preview-error hidden>Image could not be loaded.</div>
+      </div>
+      <button class="image-preview-nav next" data-image-preview-next type="button" aria-label="Next image">Next</button>
+      <div class="image-preview-toolbar">
+        <button class="btn secondary" data-image-preview-zoom-out type="button">Zoom out</button>
+        <span data-image-preview-counter></span>
+        <button class="btn secondary" data-image-preview-zoom-in type="button">Zoom in</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeImagePreview();
+  });
+  modal.querySelector("[data-image-preview-close]").addEventListener("click", closeImagePreview);
+  modal.querySelector("[data-image-preview-prev]").addEventListener("click", () => moveImagePreview(-1));
+  modal.querySelector("[data-image-preview-next]").addEventListener("click", () => moveImagePreview(1));
+  modal.querySelector("[data-image-preview-zoom-out]").addEventListener("click", () => setImagePreviewZoom(imagePreviewState.zoom - 0.25));
+  modal.querySelector("[data-image-preview-zoom-in]").addEventListener("click", () => setImagePreviewZoom(imagePreviewState.zoom + 0.25));
+  return modal;
+}
+
+function renderImagePreview() {
+  const modal = ensureImagePreviewModal();
+  const image = imagePreviewState.images[imagePreviewState.index];
+  const img = modal.querySelector("[data-image-preview-img]");
+  const error = modal.querySelector("[data-image-preview-error]");
+  const counter = modal.querySelector("[data-image-preview-counter]");
+  const prev = modal.querySelector("[data-image-preview-prev]");
+  const next = modal.querySelector("[data-image-preview-next]");
+  if (!image) return closeImagePreview();
+  error.hidden = true;
+  img.hidden = false;
+  img.onload = () => {
+    error.hidden = true;
+    img.hidden = false;
+  };
+  img.onerror = () => {
+    img.hidden = true;
+    error.hidden = false;
+  };
+  img.src = image.url;
+  img.alt = image.alt || imagePreviewState.title || "Product image";
+  img.style.transform = `scale(${imagePreviewState.zoom})`;
+  counter.textContent = `${imagePreviewState.index + 1} / ${imagePreviewState.images.length}`;
+  prev.disabled = imagePreviewState.images.length <= 1;
+  next.disabled = imagePreviewState.images.length <= 1;
+}
+
+function openImagePreview(images, index = 0, title = "Product image") {
+  if (!images?.length) {
+    toast("No product image is available.", "error");
+    return;
+  }
+  imagePreviewState.images = images;
+  imagePreviewState.index = Math.min(Math.max(index, 0), images.length - 1);
+  imagePreviewState.zoom = 1;
+  imagePreviewState.title = title;
+  const modal = ensureImagePreviewModal();
+  modal.hidden = false;
+  document.body.classList.add("preview-open");
+  renderImagePreview();
+}
+
+function closeImagePreview() {
+  const modal = document.querySelector("[data-image-preview-modal]");
+  if (modal) modal.hidden = true;
+  document.body.classList.remove("preview-open");
+}
+
+function moveImagePreview(direction) {
+  if (imagePreviewState.images.length <= 1) return;
+  const next = imagePreviewState.index + direction;
+  imagePreviewState.index = (next + imagePreviewState.images.length) % imagePreviewState.images.length;
+  imagePreviewState.zoom = 1;
+  renderImagePreview();
+}
+
+function setImagePreviewZoom(nextZoom) {
+  imagePreviewState.zoom = Math.min(3, Math.max(0.75, nextZoom));
+  renderImagePreview();
+}
+
+function bindProductImagePreviews(products = []) {
+  products.forEach(registerProductPreview);
+  document.querySelectorAll("[data-preview-product]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const preview = productPreviewStore.get(button.dataset.previewProduct);
+      if (!preview) {
+        toast("No product image is available.", "error");
+        return;
+      }
+      openImagePreview(preview.images, 0, preview.title);
+    });
+  });
 }
 
 async function initProducts() {
@@ -374,6 +523,7 @@ async function initProducts() {
         <span class="muted">Page ${result.page} of ${result.totalPages || 1}</span>
         <button class="btn secondary" ${page >= result.totalPages ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
       bindAddButtons(result.items);
+      bindProductImagePreviews(result.items);
       document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
     } catch (error) {
       list.innerHTML = `<p class="muted">Products could not be loaded.</p>`;
@@ -431,12 +581,35 @@ async function initProductDetail() {
     });
   }
   const main = document.querySelector("[data-main-image]");
-  main.src = product.images?.[0]?.url || "";
+  const images = getProductImages(product);
+  const galleryNotice = document.createElement("div");
+  galleryNotice.className = "gallery-notice";
+  galleryNotice.hidden = true;
+  main.after(galleryNotice);
+  if (images.length) {
+    main.src = images[0].url;
+    main.hidden = false;
+    main.classList.add("is-previewable");
+    main.addEventListener("click", () => {
+      const currentIndex = Math.max(images.findIndex((image) => image.url === main.src), 0);
+      openImagePreview(images, currentIndex, product.name || "Product image");
+    });
+    main.onerror = () => {
+      galleryNotice.textContent = "Image could not be loaded.";
+      galleryNotice.hidden = false;
+    };
+  } else {
+    main.hidden = true;
+    galleryNotice.textContent = "Image unavailable.";
+    galleryNotice.hidden = false;
+  }
   main.alt = product.name;
-  document.querySelector("[data-thumbs]").innerHTML = product.images.map((image, index) => `<img class="${index === 0 ? "active" : ""}" src="${image.url}" alt="${image.alt || product.name}" data-src="${image.url}">`).join("");
+  document.querySelector("[data-thumbs]").innerHTML = images.map((image, index) => `<img class="${index === 0 ? "active" : ""}" src="${escapeHtml(image.url)}" alt="${escapeHtml(image.alt || product.name)}" data-src="${escapeHtml(image.url)}">`).join("");
   document.querySelectorAll("[data-src]").forEach((thumb) => {
     thumb.addEventListener("click", () => {
       main.src = thumb.dataset.src;
+      main.hidden = false;
+      galleryNotice.hidden = true;
       document.querySelectorAll("[data-src]").forEach((node) => node.classList.remove("active"));
       thumb.classList.add("active");
     });
@@ -538,5 +711,9 @@ async function initContact() {
   document.querySelector("[data-about-description]").textContent = s.about_description || "";
   renderTutorial("[data-tutorial-card]");
 }
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeImagePreview();
+});
 
 window.Storefront = { initHome, initProducts, initCategories, initProductDetail, initCart, initContact };

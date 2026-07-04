@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { FlatList, Image, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Image, Linking, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "../components/Button";
 import { Screen } from "../components/Screen";
 import { useToast } from "../components/Toast";
 import { useCart } from "../hooks/useCart";
+import { useRefreshOnFocus } from "../hooks/useRefreshOnFocus";
 import { api } from "../services/api";
 import { money } from "../services/format";
 import { colors, shadow } from "../services/theme";
@@ -17,28 +18,36 @@ export default function CartScreen() {
   const [result, setResult] = useState(null);
   const [phones, setPhones] = useState([]);
   const [phonesLoading, setPhonesLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const toast = useToast();
 
-  useEffect(() => {
+  async function loadPhones() {
     setPhonesLoading(true);
-    api.getSite()
-      .then((site) => {
-        const settings = site.settings || {};
-        const configured = site.phoneNumbers?.length ? site.phoneNumbers : [
-          { label: "Ethio Telecom", phone_number: settings.ethio_telecom, type: "ethio" },
-          { label: "Safaricom", phone_number: settings.safaricom, type: "safaricom" }
-        ];
-        const loadedPhones = configured.filter((phone) => phone.phone_number);
-        console.log("Cart screen loaded phoneNumbers:", loadedPhones);
-        setPhones(loadedPhones);
-      })
-      .catch((error) => {
-        console.log("Cart screen failed to load phoneNumbers:", error.message);
-        toast.show(error.message, "error");
-      })
-      .finally(() => setPhonesLoading(false));
+    setRefreshing(true);
+    try {
+      const site = await api.getSite();
+      const settings = site.settings || {};
+      const configured = site.phoneNumbers?.length ? site.phoneNumbers : [
+        { label: "Ethio Telecom", phone_number: settings.ethio_telecom, type: "ethio" },
+        { label: "Safaricom", phone_number: settings.safaricom, type: "safaricom" }
+      ];
+      const loadedPhones = configured.filter((phone) => phone.phone_number);
+      console.log("Cart screen loaded phoneNumbers:", loadedPhones);
+      setPhones(loadedPhones);
+    } catch (error) {
+      console.log("Cart screen failed to load phoneNumbers:", error.message);
+      toast.show(error.message, "error");
+    } finally {
+      setPhonesLoading(false);
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    loadPhones();
   }, []);
+  useRefreshOnFocus(loadPhones);
 
   async function submit() {
     if (!items.length) {
@@ -77,6 +86,7 @@ export default function CartScreen() {
           data={items}
           keyExtractor={(item) => item.key}
           contentContainerStyle={styles.content}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={loadPhones} tintColor={colors.green} />}
           ListHeaderComponent={(
           <View style={styles.header}>
             <Text style={styles.title}>Your Cart</Text>
@@ -147,7 +157,7 @@ const styles = StyleSheet.create({
   cartId: { color: colors.greenDark, fontSize: 20, fontWeight: "900" },
   successText: { color: colors.ink, marginTop: 4 },
   empty: { textAlign: "center", color: colors.muted, fontWeight: "800", marginVertical: 20 },
-  item: { flexDirection: "row", gap: 12, padding: 12, borderRadius: 14, backgroundColor: colors.paper, borderWidth: 1, borderColor: colors.line, ...shadow },
+  item: { flexDirection: "row", gap: 12, padding: 12, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: "#eadfca", ...shadow },
   image: { width: 88, height: 88, borderRadius: 12, backgroundColor: colors.line },
   itemBody: { flex: 1, gap: 4 },
   itemTitle: { color: colors.ink, fontWeight: "900" },
@@ -157,7 +167,7 @@ const styles = StyleSheet.create({
   qty: { minWidth: 28, textAlign: "center", fontWeight: "900", color: colors.ink },
   form: { gap: 10, marginTop: 12 },
   formTitle: { color: colors.ink, fontSize: 20, fontWeight: "900" },
-  input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.paper, borderRadius: 12, paddingHorizontal: 14 },
+  input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white, borderRadius: 14, paddingHorizontal: 14 },
   note: { minHeight: 86, paddingTop: 12, textAlignVertical: "top" },
   help: { color: colors.muted, lineHeight: 20 },
   callButton: {
@@ -189,7 +199,7 @@ const styles = StyleSheet.create({
     gap: 10,
     borderRadius: 16,
     padding: 16,
-    backgroundColor: colors.paper,
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line
   }

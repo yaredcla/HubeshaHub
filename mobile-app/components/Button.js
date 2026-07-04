@@ -25,8 +25,8 @@ export function Button({ title, onPress, loading, disabled, variant = "primary",
 const styles = StyleSheet.create({
   base: {
     minHeight: 48,
-    paddingHorizontal: 16,
-    borderRadius: 10,
+    paddingHorizontal: 18,
+    borderRadius: 14,
     backgroundColor: colors.green,
     alignItems: "center",
     justifyContent: "center",
@@ -34,9 +34,9 @@ const styles = StyleSheet.create({
     gap: 8
   },
   secondary: {
-    backgroundColor: colors.paper,
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.line
+    borderColor: "#eadfca"
   },
   danger: {
     backgroundColor: colors.danger

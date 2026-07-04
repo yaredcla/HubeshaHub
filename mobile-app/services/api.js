@@ -72,12 +72,30 @@ async function request(path, options = {}) {
   return response.json();
 }
 
+async function getAllProducts(filters = {}) {
+  const limit = 48;
+  let page = 1;
+  let allItems = [];
+  let totalPages = 1;
+
+  do {
+    const result = await api.getProducts({ ...filters, page, limit });
+    const items = Array.isArray(result.items) ? result.items : [];
+    allItems = allItems.concat(items);
+    totalPages = Number(result.totalPages || 1);
+    page += 1;
+  } while (page <= totalPages);
+
+  return allItems;
+}
+
 export const api = {
   getSite: () => request("/api/site"),
   getCategories: (search = "") => request(`/api/categories?search=${encodeURIComponent(search)}`),
-  getProducts: ({ page = 1, search = "", category = "", featured = false, newest = false } = {}) => {
+  getProducts: ({ page = 1, limit = 48, search = "", category = "", featured = false, newest = false } = {}) => {
     const params = new URLSearchParams({
       page: String(page),
+      limit: String(limit),
       search,
       category
     });
@@ -85,6 +103,7 @@ export const api = {
     if (newest) params.set("new", "true");
     return request(`/api/products?${params.toString()}`);
   },
+  getAllProducts,
   getProduct: (id) => request(`/api/products/${encodeURIComponent(id)}`),
   submitCart: (payload) => request("/api/carts", {
     method: "POST",

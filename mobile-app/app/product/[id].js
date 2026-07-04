@@ -2,11 +2,14 @@ import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../components/Button";
+import { ImagePreview } from "../../components/ImagePreview";
 import { Screen } from "../../components/Screen";
 import { useToast } from "../../components/Toast";
 import { useCart } from "../../hooks/useCart";
+import { useRefreshOnFocus } from "../../hooks/useRefreshOnFocus";
 import { api } from "../../services/api";
 import { money, variantLabel, variantPrice } from "../../services/format";
+import { normalizeProduct, productImages } from "../../services/products";
 import { colors } from "../../services/theme";
 
 export default function ProductDetailScreen() {
@@ -17,6 +20,8 @@ export default function ProductDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState({ visible: false, images: [], index: 0, title: "" });
+  const [imageFailed, setImageFailed] = useState(false);
   const { addItem } = useCart();
   const toast = useToast();
 
@@ -24,9 +29,10 @@ export default function ProductDetailScreen() {
     setLoading(true);
     setError("");
     try {
-      const row = await api.getProduct(id);
+      const row = normalizeProduct(await api.getProduct(id));
       setProduct(row);
       setSelectedImage(row.images?.[0]?.url || "");
+      setImageFailed(false);
       setSelectedVariant(null);
     } catch (err) {
       setError(err.message);
@@ -39,6 +45,7 @@ export default function ProductDetailScreen() {
   useEffect(() => {
     load();
   }, [id]);
+  useRefreshOnFocus(load);
 
   function addToCart() {
     if (product.variants?.length && !selectedVariant) {
@@ -54,24 +61,34 @@ export default function ProductDetailScreen() {
   }
 
   const price = product ? variantPrice(product, selectedVariant) : 0;
+  const images = productImages(product);
+  const selectedImageIndex = Math.max(images.findIndex((image) => image.url === selectedImage), 0);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [selectedImage]);
 
   return (
     <Screen loading={loading} error={error} onRetry={load}>
       {product ? (
         <ScrollView contentContainerStyle={styles.content}>
-          <Image source={{ uri: selectedImage }} style={styles.mainImage} />
-          <FlatList
-            horizontal
-            data={product.images || []}
-            keyExtractor={(item) => item.id}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.thumbs}
-            renderItem={({ item }) => (
-              <Pressable onPress={() => setSelectedImage(item.url)}>
-                <Image source={{ uri: item.url }} style={[styles.thumb, selectedImage === item.url && styles.activeThumb]} />
-              </Pressable>
-            )}
-          />
+          <Pressable onPress={() => setPreview({ visible: true, images, index: selectedImageIndex, title: product.name || "Product image" })}>
+            {selectedImage && !imageFailed ? <Image source={{ uri: selectedImage }} style={styles.mainImage} onError={() => setImageFailed(true)} /> : <View style={[styles.mainImage, styles.imageFallback]}><Text style={styles.imageFallbackText}>Habesha Hub</Text></View>}
+          </Pressable>
+          {images.length ? (
+            <FlatList
+              horizontal
+              data={images}
+              keyExtractor={(item) => item.id}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.thumbs}
+              renderItem={({ item }) => (
+                <Pressable onPress={() => setSelectedImage(item.url)} onLongPress={() => setPreview({ visible: true, images, index: images.findIndex((image) => image.url === item.url), title: product.name || "Product image" })}>
+                  <Image source={{ uri: item.url }} style={[styles.thumb, selectedImage === item.url && styles.activeThumb]} />
+                </Pressable>
+              )}
+            />
+          ) : null}
           <Text style={styles.category}>{product.category_name || "General"}</Text>
           <Text style={styles.title}>{product.name}</Text>
           <Text style={styles.price}>{money(price)}</Text>
@@ -99,6 +116,13 @@ export default function ProductDetailScreen() {
           ) : null}
 
           <Button title="Add to Cart" loading={adding} onPress={addToCart} />
+          <ImagePreview
+            visible={preview.visible}
+            images={preview.images}
+            initialIndex={preview.index}
+            title={preview.title}
+            onClose={() => setPreview({ visible: false, images: [], index: 0, title: "" })}
+          />
         </ScrollView>
       ) : null}
     </Screen>
@@ -107,7 +131,9 @@ export default function ProductDetailScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 30 },
-  mainImage: { width: "100%", aspectRatio: 1, borderRadius: 18, backgroundColor: colors.line },
+  mainImage: { width: "100%", aspectRatio: 1, borderRadius: 22, backgroundColor: colors.line },
+  imageFallback: { alignItems: "center", justifyContent: "center", backgroundColor: colors.goldSoft },
+  imageFallbackText: { color: colors.greenDark, fontWeight: "900", fontSize: 20 },
   thumbs: { gap: 10 },
   thumb: { width: 72, height: 72, borderRadius: 12, borderWidth: 2, borderColor: "transparent" },
   activeThumb: { borderColor: colors.green },
@@ -118,7 +144,7 @@ const styles = StyleSheet.create({
   stock: { color: colors.ink, fontWeight: "800" },
   variants: { gap: 8 },
   sectionTitle: { fontSize: 17, fontWeight: "900", color: colors.ink },
-  variant: { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.paper },
+  variant: { padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
   variantActive: { borderColor: colors.green, backgroundColor: "#e7f4df" },
   variantDisabled: { opacity: 0.5 },
   variantText: { color: colors.ink, fontWeight: "900" },

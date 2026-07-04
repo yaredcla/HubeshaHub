@@ -4,20 +4,22 @@ import { colors } from "../services/theme";
 export function CategoryPill({ label, active, onPress }) {
   return (
     <Pressable onPress={onPress} style={[styles.pill, active && styles.active]}>
-      <Text style={[styles.text, active && styles.activeText]}>{label}</Text>
+      <Text style={[styles.text, active && styles.activeText]} numberOfLines={1} ellipsizeMode="tail">{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   pill: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: 999,
+    height: 42,
+    maxWidth: 150,
+    paddingHorizontal: 16,
+    borderRadius: 21,
     borderWidth: 1,
     borderColor: colors.line,
-    backgroundColor: colors.paper,
-    justifyContent: "center"
+    backgroundColor: colors.white,
+    justifyContent: "center",
+    alignItems: "center"
   },
   active: {
     backgroundColor: colors.green,
@@ -25,7 +27,8 @@ const styles = StyleSheet.create({
   },
   text: {
     color: colors.ink,
-    fontWeight: "800"
+    fontWeight: "900",
+    fontSize: 13
   },
   activeText: {
     color: "#fff"
