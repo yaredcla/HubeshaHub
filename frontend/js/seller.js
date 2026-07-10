@@ -179,6 +179,15 @@ const SellerPortal = (() => {
       request("/api/marketplace/seller/categories"),
       id ? request(`/api/marketplace/seller/listings/${id}`) : Promise.resolve(null)
     ]);
+    if (!categories.length) {
+      shell(id ? "listings" : "createListing", seller, `
+        <div class="panel">
+          <h2>No active categories yet</h2>
+          <p class="muted">An admin needs to create or activate categories before sellers can create marketplace listings.</p>
+          <a class="btn secondary" href="listings.html">Back to listings</a>
+        </div>`);
+      return;
+    }
     shell(id ? "listings" : "createListing", seller, `
       <form class="panel" data-listing-form>
         <h2>${id ? "Edit Listing" : "Create Listing"}</h2>

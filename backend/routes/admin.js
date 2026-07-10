@@ -200,14 +200,14 @@ router.get("/categories", async (req, res, next) => {
 
 router.post("/categories", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true, allow_seller_listings = false } = req.body;
+    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true } = req.body;
     if (!name) return res.status(400).json({ message: "Category name is required." });
     const slug = await uniqueSlug("categories", name);
     const { rows } = await query(
       `INSERT INTO categories (name, slug, description, image_url, display_order, sort_order, is_featured, is_active, allow_seller_listings)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), bool(allow_seller_listings)]
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), true]
     );
     res.status(201).json(rows[0]);
   } catch (error) {
@@ -217,7 +217,7 @@ router.post("/categories", async (req, res, next) => {
 
 router.put("/categories/:id", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true, allow_seller_listings = false } = req.body;
+    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true } = req.body;
     if (!name) return res.status(400).json({ message: "Category name is required." });
     const slug = await uniqueSlug("categories", name, req.params.id);
     const { rows } = await query(
@@ -226,7 +226,7 @@ router.put("/categories/:id", async (req, res, next) => {
          is_featured = $7, is_active = $8, allow_seller_listings = $9, updated_at = NOW()
        WHERE id = $10
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), bool(allow_seller_listings), req.params.id]
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), true, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ message: "Category not found." });
     res.json(rows[0]);

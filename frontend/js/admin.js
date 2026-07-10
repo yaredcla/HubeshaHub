@@ -233,11 +233,11 @@ const Admin = (() => {
           <label style="margin-top:14px">Description <textarea class="field" name="description"></textarea></label>
           <label style="margin-top:14px"><span><input type="checkbox" name="is_featured" value="true"> Featured on homepage</span></label>
           <label style="margin-top:10px"><span><input type="checkbox" name="is_active" value="true" checked> Active</span></label>
-          <label style="margin-top:10px"><span><input type="checkbox" name="allow_seller_listings" value="true"> Allow seller marketplace listings</span></label>
+          <p class="muted">Active categories are available for sellers when they create marketplace listings.</p>
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Category</button><button class="btn secondary" data-clear type="button">Clear</button></div>
         </form>
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Description</th><th>Featured</th><th>Active</th><th>Seller Listings</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
+      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Description</th><th>Featured</th><th>Active</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
     renderCategoryRows(rows);
     bindCategoryForm(rows);
   }
@@ -246,7 +246,7 @@ const Admin = (() => {
     document.querySelector("[data-rows]").innerHTML = rows.map((row) => `
       <tr>
         <td><img class="thumb" src="${row.image_url || ""}" alt=""></td>
-        <td>${row.name}</td><td>${row.description}</td><td>${row.is_featured ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td><td>${row.allow_seller_listings ? "Yes" : "No"}</td>
+        <td>${row.name}</td><td>${row.description}</td><td>${row.is_featured ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td>
         <td class="actions"><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
       </tr>`).join("");
   }
@@ -262,7 +262,6 @@ const Admin = (() => {
       form.elements.id.value = row.id;
       form.elements.is_featured.checked = row.is_featured;
       form.elements.is_active.checked = row.is_active;
-      form.elements.allow_seller_listings.checked = row.allow_seller_listings;
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this category? Used categories will be deactivated instead of removed.")) return;
@@ -288,7 +287,6 @@ const Admin = (() => {
             const body = values(form);
             body.is_featured = form.elements.is_featured.checked;
             body.is_active = form.elements.is_active.checked;
-            body.allow_seller_listings = form.elements.allow_seller_listings.checked;
             if (image) body.image_url = image;
             await request(`/api/admin/categories${body.id ? `/${body.id}` : ""}`, {
               method: body.id ? "PUT" : "POST",

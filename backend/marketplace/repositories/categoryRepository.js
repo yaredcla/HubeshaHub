@@ -15,7 +15,6 @@ async function listPublicMarketplaceCategories() {
       AND s.deleted_at IS NULL
       AND s.seller_status = 'active'
     WHERE c.is_active = TRUE
-      AND c.allow_seller_listings = TRUE
     GROUP BY c.id
     ORDER BY c.sort_order, c.display_order, c.name
   `);
@@ -32,7 +31,7 @@ function normalizeCategoryName(name) {
 
 async function findEnabledMarketplaceCategory(id) {
   const { rows } = await query(
-    `SELECT * FROM categories WHERE id = $1 AND is_active = TRUE AND allow_seller_listings = TRUE`,
+    `SELECT * FROM categories WHERE id = $1 AND is_active = TRUE`,
     [id]
   );
   return rows[0];
