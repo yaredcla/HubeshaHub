@@ -47,7 +47,22 @@ app.use(cors());
 app.use("/api/marketplace/payments/webhooks", express.raw({ type: "application/json", limit: "1mb" }), marketplaceRoutes.webhookRoutes);
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    const resetTime = req.rateLimit?.resetTime?.getTime?.() || 0;
+    const retry_after_seconds = resetTime ? Math.max(Math.ceil((resetTime - Date.now()) / 1000), 1) : 60;
+    res.set("Retry-After", String(retry_after_seconds));
+    res.status(429).json({
+      error: "Too many requests",
+      message: "Too many requests. Please try again later.",
+      retry_after_seconds
+    });
+  }
+}));
 app.use("/api/marketplace", sellerAuthStack());
 
 app.get("/health", (req, res) => {

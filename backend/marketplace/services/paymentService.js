@@ -19,34 +19,74 @@ async function initializeListingPayment(sellerId, listingId, feePlanId) {
 }
 
 async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
+  if (!chapaService.configStatus().secretConfigured) {
+    throw Object.assign(new Error("Chapa payment is not configured yet."), {
+      status: 503,
+      publicError: "Payment service unavailable",
+      code: "CHAPA_NOT_CONFIGURED"
+    });
+  }
+  const selectedListingIds = [...new Set((listingIds || []).map(String).filter(Boolean))];
+  if (!selectedListingIds.length) throw Object.assign(new Error("Select at least one listing to pay for."), { status: 400 });
   const [seller, listing, feePlan] = await Promise.all([
     sellerRepository.findSellerById(sellerId),
-    listingRepository.getSellerListing(sellerId, listingIds?.[0]),
+    listingRepository.getSellerListing(sellerId, selectedListingIds[0]),
     paymentRepository.getFeePlan(feePlanId, true)
   ]);
   if (!seller) throw Object.assign(new Error("Seller not found."), { status: 404 });
   if (!feePlan) throw Object.assign(new Error("Selected fee plan is not active."), { status: 400 });
   if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
+  if (Number(feePlan.listing_limit || 0) > 0 && selectedListingIds.length > Number(feePlan.listing_limit)) {
+    throw Object.assign(new Error(`This fee plan allows up to ${feePlan.listing_limit} listing(s).`), { status: 400 });
+  }
+  const reusable = await paymentRepository.findReusablePendingBatch({ sellerId, listingIds: selectedListingIds, feePlanId: feePlan.id });
+  if (reusable) {
+    return {
+      checkout_url: reusable.checkout_url,
+      transaction_reference: reusable.transaction_reference,
+      payment_status: reusable.payment_status,
+      listing_count: reusable.listing_count,
+      total_amount_etb: reusable.total_amount_etb,
+      reused: true
+    };
+  }
   const reference = chapaService.txRef();
   const batch = await paymentRepository.createPendingBatchPayment({
     sellerId,
-    listingIds,
+    listingIds: selectedListingIds,
     feePlan,
     reference
   });
-  const chapa = await chapaService.initializeTransaction({
-    payment: {
-      ...batch,
-      amount_etb: batch.total_amount_etb,
-      description: `${batch.listing_count} listing${batch.listing_count === 1 ? "" : "s"}`,
-      batch_id: batch.id
-    },
-    seller,
-    listing: batch.listings?.[0] || listing,
-    feePlan
-  });
+  let chapa;
+  try {
+    chapa = await chapaService.initializeTransaction({
+      payment: {
+        ...batch,
+        amount_etb: batch.total_amount_etb,
+        description: `${batch.listing_count} listing${batch.listing_count === 1 ? "" : "s"}`,
+        batch_id: batch.id
+      },
+      seller,
+      listing: batch.listings?.[0] || listing,
+      feePlan
+    });
+  } catch (error) {
+    await paymentRepository.markBatchFailed(reference, {
+      providerStatus: "initialize_failed",
+      providerResponse: error.providerResponse || {},
+      failureReason: error.message
+    });
+    throw error;
+  }
   const checkoutUrl = chapa.data?.checkout_url || chapa.data?.checkoutUrl || chapa.checkout_url || "";
-  if (!checkoutUrl) throw Object.assign(new Error("Chapa did not return a checkout URL."), { status: 502 });
+  if (!/^https:\/\/.+/i.test(checkoutUrl)) {
+    await paymentRepository.markBatchFailed(reference, {
+      providerStatus: "missing_checkout_url",
+      providerResponse: chapa,
+      failureReason: "Chapa did not return a valid checkout URL."
+    });
+    throw Object.assign(new Error("Chapa did not return a valid checkout URL."), { status: 502, publicError: "Payment initialization failed" });
+  }
   await paymentRepository.updateBatchCheckoutUrl(batch.id, checkoutUrl, chapa);
   await auditService.recordAuditLog({
     actorType: "seller",
@@ -54,7 +94,7 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
     action: "chapa_batch_payment_initialized",
     entityType: "marketplace_listing_payment_batch",
     entityId: batch.id,
-    metadata: { listing_ids: listingIds, fee_plan_id: feePlanId, listing_count: batch.listing_count }
+    metadata: { listing_ids: selectedListingIds, fee_plan_id: feePlanId, listing_count: batch.listing_count }
   });
   return { checkout_url: checkoutUrl, transaction_reference: reference, payment_status: "pending", listing_count: batch.listing_count, total_amount_etb: batch.total_amount_etb };
 }

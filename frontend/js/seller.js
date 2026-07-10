@@ -1,4 +1,21 @@
 const SellerPortal = (() => {
+  function getErrorMessage(payload, fallback = "Request failed") {
+    if (!payload) return fallback;
+    if (typeof payload === "string") return payload;
+    if (typeof payload.message === "string") return payload.message;
+    if (typeof payload.error === "string") return payload.error;
+    if (payload.error && typeof payload.error.message === "string") return payload.error.message;
+    if (payload.errors && typeof payload.errors === "object") {
+      const first = Object.values(payload.errors).find(Boolean);
+      if (typeof first === "string") return first;
+    }
+    if (payload.fields && typeof payload.fields === "object") {
+      const first = Object.values(payload.fields).find(Boolean);
+      if (typeof first === "string") return first;
+    }
+    return fallback;
+  }
+
   async function request(path, options = {}) {
     const res = await fetch(path, {
       ...options,
@@ -9,9 +26,17 @@ const SellerPortal = (() => {
       }
     });
     if (!res.ok) {
-      let message = "Request failed";
-      try { message = (await res.json()).message || message; } catch {}
-      throw new Error(message);
+      let payload = null;
+      try { payload = await res.json(); } catch { try { payload = await res.text(); } catch {} }
+      const message = getErrorMessage(payload, "Request failed");
+      if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+        console.error("Seller API request failed", { path, status: res.status, payload });
+      }
+      const error = new Error(message);
+      error.status = res.status;
+      error.payload = payload;
+      error.retryAfterSeconds = Number(payload?.retry_after_seconds || res.headers.get("Retry-After") || 0);
+      throw error;
     }
     return res.status === 204 ? null : res.json();
   }
@@ -40,6 +65,30 @@ const SellerPortal = (() => {
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#39;");
+  }
+
+  function startCountdown(button, seconds) {
+    let remaining = Math.max(Number(seconds) || 0, 1);
+    button.disabled = true;
+    button.textContent = `Try again in ${remaining}s`;
+    const timer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearInterval(timer);
+        button.disabled = false;
+        button.textContent = "Pay with Chapa";
+      } else {
+        button.textContent = `Try again in ${remaining}s`;
+      }
+    }, 1000);
+  }
+
+  function paymentErrorMessage(error) {
+    if (error.status === 429) {
+      const seconds = error.retryAfterSeconds || 60;
+      return `Too many payment attempts. Please try again in ${seconds} seconds.`;
+    }
+    return error.message || "Payment could not be initialized. Please try again.";
   }
 
   function shell(active, seller, content) {
@@ -293,15 +342,24 @@ const SellerPortal = (() => {
     }
     document.querySelectorAll("[data-pay-listing]").forEach((input) => input.addEventListener("change", updateTotals));
     updateTotals();
+    const runningPayments = new Set();
     document.querySelectorAll("[data-pay]").forEach((button) => button.addEventListener("click", async () => {
       const listingIds = selectedIds();
       if (!listingIds.length) return toast("Select at least one approved listing.", "error");
-      button.disabled = true; button.textContent = "Opening Chapa...";
+      const key = `${button.dataset.pay}:${listingIds.slice().sort().join(",")}`;
+      if (runningPayments.has(key)) return;
+      runningPayments.add(key);
+      button.disabled = true; button.textContent = "Preparing secure payment...";
       try {
         const result = await request("/api/marketplace/seller/payments/batches/initialize", { method: "POST", body: JSON.stringify({ fee_plan_id: button.dataset.pay, listing_ids: listingIds }) });
+        if (!/^https:\/\/.+/i.test(result.checkout_url || "")) throw new Error("Payment could not be initialized. Please try again.");
         location.href = result.checkout_url;
       } catch (error) {
-        toast(error.message, "error"); button.disabled = false; button.textContent = "Pay with Chapa";
+        toast(paymentErrorMessage(error), "error");
+        if (error.status === 429) startCountdown(button, error.retryAfterSeconds);
+        else { button.disabled = false; button.textContent = "Pay with Chapa"; }
+      } finally {
+        runningPayments.delete(key);
       }
     }));
   }

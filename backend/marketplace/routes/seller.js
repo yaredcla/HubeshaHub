@@ -3,6 +3,7 @@ const sellerController = require("../controllers/sellerController");
 const paymentController = require("../controllers/paymentController");
 const upload = require("../../middleware/upload");
 const { requireSellerAuth, requireSellerOnboarding, requireActiveSeller, requireSameOrigin } = require("../middleware/permissions");
+const { paymentInitializeLimiter, paymentVerifyLimiter } = require("../middleware/paymentRateLimit");
 
 const router = express.Router();
 
@@ -25,15 +26,15 @@ router.post("/listings/:id/variants", requireSellerOnboarding, requireActiveSell
 router.patch("/listings/:id/variants/:variantId", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.updateVariant);
 router.delete("/listings/:id/variants/:variantId", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.deleteVariant);
 router.post("/listings/:id/submit-review", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.submitForReview);
-router.post("/listings/:id/payments/initialize", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, paymentController.initialize);
+router.post("/listings/:id/payments/initialize", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, paymentInitializeLimiter, paymentController.initialize);
 router.get("/listings/:id", requireSellerOnboarding, requireActiveSeller, sellerController.getListing);
 router.patch("/listings/:id", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.updateListing);
 router.delete("/listings/:id", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.deleteListing);
 router.get("/fee-plans", requireSellerOnboarding, requireActiveSeller, paymentController.activeFeePlans);
 router.get("/payments", paymentController.sellerPayments);
-router.post("/payments/batches/initialize", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, paymentController.initializeBatch);
+router.post("/payments/batches/initialize", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, paymentInitializeLimiter, paymentController.initializeBatch);
 router.get("/payments/:transactionReference/status", paymentController.status);
-router.post("/payments/:transactionReference/verify", requireSameOrigin, paymentController.verify);
+router.post("/payments/:transactionReference/verify", requireSameOrigin, paymentVerifyLimiter, paymentController.verify);
 router.get("/orders", sellerController.listOrders);
 router.get("/orders/:id", sellerController.getOrder);
 router.patch("/orders/:id/status", requireSameOrigin, sellerController.updateOrderStatus);

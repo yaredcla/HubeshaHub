@@ -4,8 +4,10 @@ const CHAPA_BASE_URL = "https://api.chapa.co/v1";
 
 function assertChapaReady() {
   if (!process.env.CHAPA_SECRET_KEY) {
-    const error = new Error("CHAPA_SECRET_KEY is not configured.");
+    const error = new Error("Chapa payment is not configured yet.");
     error.status = 503;
+    error.code = "CHAPA_NOT_CONFIGURED";
+    error.publicError = "Payment service unavailable";
     throw error;
   }
 }
@@ -30,8 +32,10 @@ async function chapaFetch(path, options = {}) {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const error = new Error(body.message || "Chapa request failed.");
+      const providerMessage = body.message || body.error || body.data?.message || "Chapa request failed.";
+      const error = new Error(providerMessage);
       error.status = 502;
+      error.publicError = "Payment initialization failed";
       error.providerResponse = body;
       throw error;
     }

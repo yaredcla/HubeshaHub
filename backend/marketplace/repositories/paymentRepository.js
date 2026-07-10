@@ -126,6 +126,27 @@ async function createPendingBatchPayment({ sellerId, listingIds, feePlan, refere
   }
 }
 
+async function findReusablePendingBatch({ sellerId, listingIds, feePlanId, maxAgeMinutes = 15 }) {
+  const uniqueIds = [...new Set((listingIds || []).map(String).filter(Boolean))].sort();
+  if (!uniqueIds.length) return null;
+  const { rows } = await query(
+    `SELECT batch.*, array_agg(item.listing_id::text ORDER BY item.listing_id::text) AS listing_ids
+     FROM marketplace_listing_payment_batches batch
+     JOIN marketplace_listing_payment_batch_items item ON item.batch_id = batch.id
+     WHERE batch.seller_id = $1
+       AND batch.fee_plan_id = $2
+       AND batch.payment_status = 'pending'
+       AND batch.checkout_url <> ''
+       AND batch.created_at >= NOW() - ($4::int * INTERVAL '1 minute')
+     GROUP BY batch.id
+     HAVING array_agg(item.listing_id::text ORDER BY item.listing_id::text) = $3::text[]
+     ORDER BY batch.created_at DESC
+     LIMIT 1`,
+    [sellerId, feePlanId, uniqueIds, maxAgeMinutes]
+  );
+  return rows[0];
+}
+
 async function updateBatchCheckoutUrl(batchId, checkoutUrl, providerResponse) {
   const { rows } = await query(
     `UPDATE marketplace_listing_payment_batches
@@ -467,6 +488,7 @@ module.exports = {
   updateFeePlan,
   deleteOrDeactivateFeePlan,
   createPendingBatchPayment,
+  findReusablePendingBatch,
   updateBatchCheckoutUrl,
   findBatchByReference,
   processSuccessfulBatchPayment,
