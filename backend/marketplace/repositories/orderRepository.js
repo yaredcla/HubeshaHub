@@ -1,0 +1,78 @@
+const { query } = require("../../config/db");
+
+async function listSellerOrders({ sellerId, search = "", status = "", page, limit, offset }) {
+  const params = [sellerId, `%${search}%`, status, limit, offset];
+  const where = `o.seller_id = $1 AND o.deleted_at IS NULL AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2) AND ($3 = '' OR o.status = $3)`;
+  const [items, count] = await Promise.all([
+    query(`SELECT o.*, COUNT(i.id)::int AS item_count FROM marketplace_orders o LEFT JOIN marketplace_order_items i ON i.order_id = o.id WHERE ${where} GROUP BY o.id ORDER BY o.created_at DESC LIMIT $4 OFFSET $5`, params),
+    query(`SELECT COUNT(*)::int AS total FROM marketplace_orders o WHERE ${where}`, params.slice(0, 3))
+  ]);
+  return { items: items.rows, page, limit, total: count.rows[0].total, totalPages: Math.ceil(count.rows[0].total / limit) };
+}
+
+async function getSellerOrder(sellerId, orderId) {
+  const [order, items, history] = await Promise.all([
+    query("SELECT * FROM marketplace_orders WHERE id = $1 AND seller_id = $2 AND deleted_at IS NULL", [orderId, sellerId]),
+    query("SELECT * FROM marketplace_order_items WHERE order_id = $1 ORDER BY created_at", [orderId]),
+    query("SELECT * FROM marketplace_order_status_history WHERE order_id = $1 ORDER BY created_at", [orderId])
+  ]);
+  if (!order.rows[0]) return null;
+  return { ...order.rows[0], items: items.rows, history: history.rows };
+}
+
+async function updateSellerOrderStatus({ sellerId, orderId, fromStatus, toStatus, actorId }) {
+  const { rows } = await query(
+    `UPDATE marketplace_orders SET status = $1, updated_at = NOW()
+     WHERE id = $2 AND seller_id = $3 AND status = $4 AND deleted_at IS NULL
+     RETURNING *`,
+    [toStatus, orderId, sellerId, fromStatus]
+  );
+  if (!rows[0]) return null;
+  await query(
+    `INSERT INTO marketplace_order_status_history (order_id, actor_type, actor_id, from_status, to_status)
+     VALUES ($1, 'seller', $2, $3, $4)`,
+    [orderId, actorId, fromStatus, toStatus]
+  );
+  return rows[0];
+}
+
+async function listAdminOrders(filters = {}) {
+  const status = String(filters.status || "").trim();
+  const search = `%${String(filters.search || "").trim()}%`;
+  const { rows } = await query(
+    `SELECT o.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name, s.email AS seller_email,
+      COUNT(i.id)::int AS item_count
+     FROM marketplace_orders o
+     JOIN marketplace_sellers s ON s.id = o.seller_id
+     LEFT JOIN marketplace_order_items i ON i.order_id = o.id
+     WHERE o.deleted_at IS NULL
+       AND ($1 = '' OR o.status = $1)
+       AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2)
+     GROUP BY o.id, s.business_name, s.full_name, s.email
+     ORDER BY o.created_at DESC LIMIT 200`,
+    [status, search]
+  );
+  return rows;
+}
+
+async function getAdminOrder(orderId) {
+  const [order, items, history] = await Promise.all([
+    query(
+      `SELECT o.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name, s.email AS seller_email
+       FROM marketplace_orders o JOIN marketplace_sellers s ON s.id = o.seller_id
+       WHERE o.id = $1 AND o.deleted_at IS NULL`,
+      [orderId]
+    ),
+    query("SELECT * FROM marketplace_order_items WHERE order_id = $1 ORDER BY created_at", [orderId]),
+    query("SELECT * FROM marketplace_order_status_history WHERE order_id = $1 ORDER BY created_at", [orderId])
+  ]);
+  if (!order.rows[0]) return null;
+  return { ...order.rows[0], items: items.rows, history: history.rows };
+}
+
+async function softDeleteAdminOrder({ orderId, adminId }) {
+  const { rows } = await query("UPDATE marketplace_orders SET deleted_at = NOW(), deleted_by_admin_id = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING *", [adminId, orderId]);
+  return rows[0];
+}
+
+module.exports = { listSellerOrders, getSellerOrder, updateSellerOrderStatus, listAdminOrders, getAdminOrder, softDeleteAdminOrder };

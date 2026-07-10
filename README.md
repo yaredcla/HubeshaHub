@@ -39,9 +39,49 @@ CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
 JWT_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_CALLBACK_URL=http://localhost:3000/api/marketplace/auth/google/callback
+SELLER_SESSION_SECRET=
+SELLER_FRONTEND_URL=http://localhost:3000/sell/dashboard.html
+CHAPA_SECRET_KEY=
+CHAPA_WEBHOOK_SECRET=
+MARKETPLACE_PAYMENT_CALLBACK_URL=http://localhost:3000/api/marketplace/payments/webhooks/chapa
+MARKETPLACE_PAYMENT_RETURN_URL=http://localhost:3000/sell/payment-success.html
+MARKETPLACE_PAYMENT_CANCEL_URL=http://localhost:3000/sell/payment-failed.html
+APP_BASE_URL=http://localhost:3000
 ```
 
-Those are the only required environment variables.
+`DATABASE_URL`, `JWT_SECRET`, and Cloudinary credentials are required for the existing store/admin features. The Google and seller session variables are required to enable marketplace seller login.
+
+For seller Google Sign-In, create OAuth credentials in Google Cloud Console and add these redirect URIs:
+
+- Local redirect URI: `http://localhost:3000/api/marketplace/auth/google/callback`
+- Production redirect URI: `https://hubeshahub.onrender.com/api/marketplace/auth/google/callback`
+- Local JavaScript origin: `http://localhost:3000`
+- Production JavaScript origin: `https://hubeshahub.onrender.com`
+
+Do not commit real Google credentials or session secrets.
+
+## Marketplace Listing Fees and Chapa
+
+Seller listing fees use Chapa redirect checkout. Use Chapa test credentials in `.env` during development and switch to live credentials only by changing environment variables.
+
+Chapa endpoints used by the backend:
+
+- Initialize transaction: `POST https://api.chapa.co/v1/transaction/initialize`
+- Verify transaction: `GET https://api.chapa.co/v1/transaction/verify/:tx_ref`
+- Webhook receiver: `/api/marketplace/payments/webhooks/chapa`
+
+The frontend never receives Chapa secrets and cannot publish listings. Listings are published only after backend verification confirms a successful ETB payment for the trusted internal amount, seller, listing, and fee plan.
+
+Run listing expiry manually or from a Render Cron Job:
+
+```powershell
+npm run marketplace:expire-listings
+```
+
+Recommended cron schedule: hourly or daily, depending on business preference. The command is idempotent.
 
 ## Running Locally
 
@@ -84,7 +124,7 @@ This command connects to the configured database, creates missing tables if need
 
 ## Database
 
-No manual SQL is required. The backend creates these tables automatically:
+No manual SQL is required. The backend creates first-party tables automatically and runs recorded migrations from `backend/migrations` on startup.
 
 - `admins`
 - `categories`
@@ -100,6 +140,8 @@ No manual SQL is required. The backend creates these tables automatically:
 - `announcements`
 
 Relationships and constraints are created programmatically in `backend/models/schema.js`.
+
+Marketplace seller authentication uses Google OAuth on the website only. Seller sessions are stored in PostgreSQL in `seller_sessions` using a separate httpOnly cookie named `habesha_marketplace_seller.sid`; admin JWT login remains separate.
 
 ## Product Variants
 

@@ -82,6 +82,7 @@ export default function HomeScreen() {
             <Text style={styles.subtitle}>{settings.hero_subtitle || "Browse products, add to cart, and call with your Cart ID."}</Text>
             <View style={styles.actions}>
               <Button title="Shop Products" onPress={() => router.push("/products")} />
+              <Button title="Marketplace" variant="secondary" onPress={() => router.push("/marketplace")} />
               <Button title={`Cart (${count})`} variant="secondary" onPress={() => router.push("/cart")} />
             </View>
           </View>

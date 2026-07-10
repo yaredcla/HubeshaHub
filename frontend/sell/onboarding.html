@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Seller Onboarding</title><link rel="stylesheet" href="../css/seller.css"></head>
+<body data-seller-page="onboarding">
+  <main class="seller-main">
+    <form class="panel" data-onboarding>
+      <h1>Seller Onboarding</h1>
+      <div class="grid">
+        <label>Full name<input class="field" name="full_name" required maxlength="160"></label>
+        <label>Phone number<input class="field" name="phone_number" required maxlength="40"></label>
+        <label>WhatsApp number optional<input class="field" name="whatsapp_number" maxlength="40"></label>
+        <label>Business name optional<input class="field" name="business_name" maxlength="180"></label>
+        <label>Location<input class="field" name="location" required maxlength="180"></label>
+      </div>
+      <label>Short business description optional<textarea class="field" name="business_description" maxlength="1000"></textarea></label>
+      <label><span><input type="checkbox" name="terms_accepted" required> I accept the Habesha Hub seller terms</span></label>
+      <button class="btn" type="submit">Submit for review</button>
+    </form>
+  </main>
+  <script src="../js/seller.js"></script>
+</body>
+</html>

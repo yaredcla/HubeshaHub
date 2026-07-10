@@ -105,7 +105,13 @@ export const api = {
   },
   getAllProducts,
   getProduct: (id) => request(`/api/products/${encodeURIComponent(id)}`),
-  submitCart: (payload) => request("/api/carts", {
+  getMarketplaceCategories: () => request("/api/marketplace/categories"),
+  getMarketplaceListings: ({ page = 1, limit = 24, search = "", category = "" } = {}) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit), search, category });
+    return request(`/api/marketplace/listings?${params.toString()}`);
+  },
+  getMarketplaceListing: (id) => request(`/api/marketplace/listings/${encodeURIComponent(id)}`),
+  submitCart: (payload) => request("/api/checkout/cart-requests", {
     method: "POST",
     body: JSON.stringify(payload)
   })

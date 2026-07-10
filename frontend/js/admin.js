@@ -158,6 +158,11 @@ const Admin = (() => {
           <a class="${active === "products" ? "active" : ""}" href="products.html">Products</a>
           <a class="${active === "categories" ? "active" : ""}" href="categories.html">Categories</a>
           <a class="${active === "carts" ? "active" : ""}" href="carts.html">Carts</a>
+          <a class="${active === "marketplaceSellers" ? "active" : ""}" href="marketplace-sellers.html">Marketplace Sellers</a>
+          <a class="${active === "marketplaceListings" ? "active" : ""}" href="marketplace-listings.html">Marketplace Listings</a>
+          <a class="${active === "marketplaceFeePlans" ? "active" : ""}" href="marketplace-fee-plans.html">Marketplace Fee Plans</a>
+          <a class="${active === "marketplacePayments" ? "active" : ""}" href="marketplace-payments.html">Marketplace Payments</a>
+          <a class="${active === "marketplaceOrders" ? "active" : ""}" href="marketplace-orders.html">Marketplace Orders</a>
           <a class="${active === "settings" ? "active" : ""}" href="settings.html">Settings</a>
           <a class="${active === "admins" ? "active" : ""}" href="admins.html">Admins</a>
         </aside>
@@ -606,6 +611,241 @@ const Admin = (() => {
     bindPhoneForm(phoneNumbers);
   }
 
+  async function marketplaceSellers() {
+    shell("marketplaceSellers");
+    const view = document.querySelector("[data-view]");
+    const admin = currentAdmin();
+    view.innerHTML = `
+      <div class="panel">
+        <h2>Marketplace Sellers</h2>
+        <div class="grid">
+          <input class="field" data-search placeholder="Search name, email, business, location">
+          <select class="field" data-status>
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel table-wrap">
+        <table>
+          <thead><tr><th>Seller</th><th>Phone</th><th>Business</th><th>Status</th><th>Onboarding</th><th>Last login</th><th></th></tr></thead>
+          <tbody data-sellers></tbody>
+        </table>
+      </div>
+      <div data-seller-detail></div>`;
+
+    async function load() {
+      const tbody = document.querySelector("[data-sellers]");
+      tbody.innerHTML = `<tr><td colspan="7">${inlineLoading("Loading sellers...")}</td></tr>`;
+      try {
+        const search = encodeURIComponent(document.querySelector("[data-search]").value);
+        const status = encodeURIComponent(document.querySelector("[data-status]").value);
+        const rows = await request(`/api/admin/marketplace/sellers?search=${search}&status=${status}`);
+        tbody.innerHTML = rows.map((seller) => `
+          <tr>
+            <td><strong>${seller.full_name || "Seller"}</strong><br><span class="muted">${seller.email}</span></td>
+            <td>${seller.phone_number || ""}</td>
+            <td>${seller.business_name || ""}<br><span class="muted">${seller.location || ""}</span></td>
+            <td><span class="status-pill">${seller.seller_status}</span></td>
+            <td>${seller.onboarding_complete ? "Complete" : "Incomplete"}</td>
+            <td>${seller.last_login_at ? new Date(seller.last_login_at).toLocaleString() : ""}</td>
+            <td class="actions">
+              <button class="btn secondary" data-view-seller="${seller.id}">View</button>
+              ${seller.seller_status === "pending" ? `<button class="btn" data-status-change="${seller.id}" data-next-status="active">Approve</button><button class="btn danger" data-status-change="${seller.id}" data-next-status="rejected">Reject</button>` : ""}
+              ${seller.seller_status === "active" ? `<button class="btn danger" data-status-change="${seller.id}" data-next-status="suspended">Suspend</button>` : ""}
+              ${admin?.role === "super_admin" && seller.seller_status === "suspended" ? `<button class="btn" data-status-change="${seller.id}" data-next-status="active">Reactivate</button>` : ""}
+            </td>
+          </tr>`).join("") || `<tr><td colspan="7">No marketplace sellers found.</td></tr>`;
+        bindRows();
+      } catch (error) {
+        tbody.innerHTML = `<tr><td colspan="7">Sellers could not be loaded.</td></tr>`;
+        toast(error.message, "error");
+      }
+    }
+
+    function bindRows() {
+      document.querySelectorAll("[data-view-seller]").forEach((button) => {
+        button.onclick = async () => {
+          const detail = document.querySelector("[data-seller-detail]");
+          detail.innerHTML = `<div class="panel">${inlineLoading("Loading seller...")}</div>`;
+          try {
+            const seller = await request(`/api/admin/marketplace/sellers/${button.dataset.viewSeller}`);
+            detail.innerHTML = `
+              <div class="panel">
+                <h2>${seller.full_name || "Seller"}</h2>
+                <p><strong>Email:</strong> ${seller.email}</p>
+                <p><strong>Phone:</strong> ${seller.phone_number || ""}</p>
+                <p><strong>WhatsApp:</strong> ${seller.whatsapp_number || ""}</p>
+                <p><strong>Business:</strong> ${seller.business_name || ""}</p>
+                <p><strong>Location:</strong> ${seller.location || ""}</p>
+                <p><strong>Description:</strong> ${seller.business_description || ""}</p>
+                <p><strong>Status:</strong> ${seller.seller_status}</p>
+                <p><strong>Admin note:</strong> ${seller.status_admin_note || ""}</p>
+              </div>`;
+          } catch (error) {
+            detail.innerHTML = "";
+            toast(error.message, "error");
+          }
+        };
+      });
+      document.querySelectorAll("[data-status-change]").forEach((button) => {
+        button.onclick = async () => {
+          const status = button.dataset.nextStatus;
+          const note = prompt(`Admin note for ${status}:`) || "";
+          if (!confirm(`Change seller status to ${status}?`)) return;
+          try {
+            await withButtonLoading(button, "Updating...", async () => {
+              await request(`/api/admin/marketplace/sellers/${button.dataset.statusChange}/status`, {
+                method: "PATCH",
+                body: JSON.stringify({ seller_status: status, admin_note: note })
+              });
+            });
+            toast("Seller status updated.");
+            await load();
+          } catch (error) {
+            toast(error.message, "error");
+          }
+        };
+      });
+    }
+
+    document.querySelector("[data-search]").addEventListener("input", () => load());
+    document.querySelector("[data-status]").addEventListener("change", () => load());
+    await load();
+  }
+
+  async function marketplaceListings() {
+    shell("marketplaceListings");
+    const view = document.querySelector("[data-view]");
+    view.innerHTML = `
+      <div class="panel"><h2>Marketplace Listings</h2><div class="grid"><input class="field" data-search placeholder="Search title, seller, category"><select class="field" data-status><option value="">All statuses</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option></select></div></div>
+      <div class="panel table-wrap"><table><thead><tr><th>Listing</th><th>Seller</th><th>Status</th><th>Price</th><th>Date</th><th></th></tr></thead><tbody data-listings></tbody></table></div>
+      <div data-detail></div>
+      <div class="panel"><h2>Category Requests</h2><div data-category-requests>${inlineLoading("Loading requests...")}</div></div>`;
+    async function loadListings() {
+      const tbody = document.querySelector("[data-listings]");
+      tbody.innerHTML = `<tr><td colspan="6">${inlineLoading("Loading listings...")}</td></tr>`;
+      const search = encodeURIComponent(document.querySelector("[data-search]").value);
+      const status = encodeURIComponent(document.querySelector("[data-status]").value);
+      const rows = await request(`/api/admin/marketplace/listings?search=${search}&status=${status}`);
+      tbody.innerHTML = rows.map((row) => `<tr><td><strong>${row.title}</strong><br><span class="muted">${row.category_name || ""}</span></td><td>${row.seller_name}<br><span class="muted">${row.seller_email || ""}</span></td><td><span class="status-pill">${row.status}</span></td><td>${Number(row.price_etb).toLocaleString()} ETB</td><td>${new Date(row.created_at).toLocaleString()}</td><td><button class="btn secondary" data-view-listing="${row.id}">View</button></td></tr>`).join("") || `<tr><td colspan="6">No listings found.</td></tr>`;
+      document.querySelectorAll("[data-view-listing]").forEach((button) => button.onclick = () => viewListing(button.dataset.viewListing));
+    }
+    async function viewListing(id) {
+      const detail = document.querySelector("[data-detail]");
+      detail.innerHTML = `<div class="panel">${inlineLoading("Loading listing...")}</div>`;
+      const listing = await request(`/api/admin/marketplace/listings/${id}`);
+      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listing.status}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => `<img src="${image.url}" class="thumb" style="width:100%;height:auto;aspect-ratio:1;object-fit:cover">`).join("")}</div><div>${(listing.variants || []).map((variant) => `<p>${variant.label} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity}</p>`).join("")}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}</div>`;
+      document.querySelector("[data-approve]")?.addEventListener("click", async () => { await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "approved_for_payment" }) }); toast("Listing approved for payment."); await loadListings(); await viewListing(id); });
+      document.querySelector("[data-reject]")?.addEventListener("click", async () => { const reason = prompt("Rejection reason:"); if (!reason) return; await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "rejected", rejection_reason: reason }) }); toast("Listing rejected."); await loadListings(); await viewListing(id); });
+    }
+    async function loadRequests() {
+      const [requests, categories] = await Promise.all([request("/api/admin/marketplace/category-requests"), request("/api/admin/categories")]);
+      document.querySelector("[data-category-requests]").innerHTML = requests.map((row) => `<div class="panel"><strong>${row.requested_name}</strong> <span class="status-pill">${row.status}</span><p>${row.description || ""}</p><p class="muted">${row.seller_name || ""}</p>${row.status === "pending" ? `<select class="field" data-category-for="${row.id}">${categories.map((category) => `<option value="${category.id}">${category.name}</option>`).join("")}</select><div class="actions"><button class="btn" data-approve-request="${row.id}">Approve</button><button class="btn danger" data-reject-request="${row.id}">Reject</button></div>` : `<p class="muted">${row.admin_note || ""}</p>`}</div>`).join("") || "No category requests.";
+      document.querySelectorAll("[data-approve-request]").forEach((button) => button.onclick = async () => { const categoryId = document.querySelector(`[data-category-for="${button.dataset.approveRequest}"]`).value; await request(`/api/admin/marketplace/category-requests/${button.dataset.approveRequest}`, { method: "PATCH", body: JSON.stringify({ status: "approved", category_id: categoryId, admin_note: "Approved" }) }); toast("Category request approved."); await loadRequests(); });
+      document.querySelectorAll("[data-reject-request]").forEach((button) => button.onclick = async () => { const note = prompt("Admin note:") || ""; await request(`/api/admin/marketplace/category-requests/${button.dataset.rejectRequest}`, { method: "PATCH", body: JSON.stringify({ status: "rejected", admin_note: note }) }); toast("Category request rejected."); await loadRequests(); });
+    }
+    document.querySelector("[data-search]").addEventListener("input", loadListings);
+    document.querySelector("[data-status]").addEventListener("change", loadListings);
+    await loadListings();
+    await loadRequests();
+  }
+
+  async function marketplaceFeePlans() {
+    shell("marketplaceFeePlans");
+    const view = document.querySelector("[data-view]");
+    const admin = currentAdmin();
+    view.innerHTML = `<div class="panel"><h2>Fee Plans</h2>${admin?.role === "super_admin" ? `<form data-plan><div class="grid"><input class="field" name="name" placeholder="Name" required><input class="field" name="price_etb" type="number" step="0.01" placeholder="Price ETB" required><input class="field" name="duration_days" type="number" placeholder="Days" required><input class="field" name="listing_limit" type="number" value="1"><label><span><input type="checkbox" name="is_featured_plan"> Featured</span></label><label><span><input type="checkbox" name="is_active" checked> Active</span></label></div><textarea class="field" name="description" placeholder="Description"></textarea><button class="btn">Save Plan</button></form>` : `<p class="muted">Only Super Admin can change fee plans.</p>`}</div><div data-plans></div>`;
+    async function load() {
+      const rows = await request("/api/admin/marketplace/fee-plans");
+      document.querySelector("[data-plans]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Name</th><th>Price</th><th>Days</th><th>Featured</th><th>Active</th><th>Usage</th><th></th></tr></thead><tbody>${rows.map((plan) => `<tr><td>${plan.name}</td><td>${Number(plan.price_etb).toLocaleString()} ETB</td><td>${plan.duration_days}</td><td>${plan.is_featured_plan ? "Yes" : "No"}</td><td>${plan.is_active ? "Yes" : "No"}</td><td>${plan.usage_count || 0}</td><td>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-plan="${plan.id}">Delete/Deactivate</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+      document.querySelectorAll("[data-delete-plan]").forEach((button) => button.onclick = async () => { if (!confirm("Delete unused plan or deactivate used plan?")) return; await request(`/api/admin/marketplace/fee-plans/${button.dataset.deletePlan}`, { method: "DELETE" }); toast("Plan updated."); await load(); });
+    }
+    document.querySelector("[data-plan]")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = values(event.currentTarget);
+      body.is_featured_plan = event.currentTarget.is_featured_plan.checked;
+      body.is_active = event.currentTarget.is_active.checked;
+      await request("/api/admin/marketplace/fee-plans", { method: "POST", body: JSON.stringify(body) });
+      toast("Fee plan saved."); event.currentTarget.reset(); await load();
+    });
+    await load();
+  }
+
+  async function marketplacePayments() {
+    shell("marketplacePayments");
+    const view = document.querySelector("[data-view]");
+    view.innerHTML = `<div class="panel"><h2>Marketplace Payments</h2><div class="grid"><input class="field" data-search placeholder="Search reference, seller, listing"><select class="field" data-status><option value="">All</option><option value="pending">Pending</option><option value="successful">Successful</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select></div></div><div data-payments></div>`;
+    async function load() {
+      const search = encodeURIComponent(document.querySelector("[data-search]").value);
+      const status = encodeURIComponent(document.querySelector("[data-status]").value);
+      const rows = await request(`/api/admin/marketplace/payments?search=${search}&status=${status}`);
+      document.querySelector("[data-payments]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Reference</th><th>Seller</th><th>Listing</th><th>Plan</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>${rows.map((row) => `<tr><td>${row.transaction_reference}</td><td>${row.seller_name}<br><span class="muted">${row.seller_email}</span></td><td>${row.listing_title}</td><td>${row.fee_plan_name}</td><td>${Number(row.amount_etb).toLocaleString()} ETB</td><td><span class="status-pill">${row.payment_status}</span></td><td>${row.payment_status === "pending" ? `<button class="btn secondary" data-verify-payment="${row.id}">Verify</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7">No payments found.</td></tr>`}</tbody></table></div>`;
+      document.querySelectorAll("[data-verify-payment]").forEach((button) => button.onclick = async () => { await request(`/api/admin/marketplace/payments/${button.dataset.verifyPayment}/verify`, { method: "POST", body: "{}" }); toast("Verification complete."); await load(); });
+    }
+    document.querySelector("[data-search]").addEventListener("input", load);
+    document.querySelector("[data-status]").addEventListener("change", load);
+    await load();
+  }
+
+  async function marketplaceOrders() {
+    shell("marketplaceOrders");
+    const view = document.querySelector("[data-view]");
+    const admin = currentAdmin();
+    view.innerHTML = `
+      <div class="panel"><h2>Marketplace Orders</h2><div class="grid"><input class="field" data-search placeholder="Search Cart ID, seller, buyer phone"><select class="field" data-status><option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div></div>
+      <div data-orders></div>
+      <div data-detail></div>`;
+    let page = 1;
+    async function load() {
+      const search = encodeURIComponent(document.querySelector("[data-search]").value);
+      const status = encodeURIComponent(document.querySelector("[data-status]").value);
+      const result = await request(`/api/admin/marketplace/orders?page=${page}&limit=12&search=${search}&status=${status}`);
+      document.querySelector("[data-orders]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Seller</th><th>Buyer</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>${result.items.map((order) => `
+        <tr>
+          <td><strong>${order.cart_code}</strong><br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
+          <td>${order.seller_name || ""}<br><span class="muted">${order.seller_email || order.seller_phone_snapshot || ""}</span></td>
+          <td>${order.buyer_name || "Customer"}<br><span class="muted">${order.buyer_phone || ""}</span></td>
+          <td><span class="status-pill">${order.status}</span></td>
+          <td>${Number(order.total_etb || 0).toLocaleString()} ETB</td>
+          <td class="actions"><button class="btn secondary" data-view-order="${order.id}">View</button>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-order="${order.id}">Delete</button>` : ""}</td>
+        </tr>`).join("") || `<tr><td colspan="6">No marketplace orders found.</td></tr>`}</tbody></table></div>
+        <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= (result.totalPages || 1) ? "disabled" : ""}>Next</button></div>`;
+      document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
+      document.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
+      document.querySelectorAll("[data-view-order]").forEach((button) => button.onclick = () => viewOrder(button.dataset.viewOrder));
+      document.querySelectorAll("[data-delete-order]").forEach((button) => button.onclick = async () => {
+        if (!confirm("Delete this submitted marketplace cart?")) return;
+        try {
+          await runOnce(`delete-marketplace-order-${button.dataset.deleteOrder}`, async () => {
+            await withButtonLoading(button, "Deleting...", async () => {
+              await request(`/api/admin/marketplace/orders/${button.dataset.deleteOrder}`, { method: "DELETE" });
+              toast("Marketplace order deleted.");
+              document.querySelector("[data-detail]").innerHTML = "";
+              await load();
+            });
+          });
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      });
+    }
+    async function viewOrder(id) {
+      const detail = document.querySelector("[data-detail]");
+      detail.innerHTML = `<div class="panel">${inlineLoading("Loading order...")}</div>`;
+      const order = await request(`/api/admin/marketplace/orders/${id}`);
+      detail.innerHTML = `<div class="panel"><h2>${order.cart_code}</h2><p><strong>Seller:</strong> ${order.seller_name || order.sold_by_snapshot || ""} ${order.seller_phone_snapshot ? `| ${order.seller_phone_snapshot}` : ""}</p><p><strong>Buyer:</strong> ${order.buyer_name || "Customer"} ${order.buyer_phone ? `| ${order.buyer_phone}` : ""}</p><p><strong>Status:</strong> <span class="status-pill">${order.status}</span></p><p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>${order.buyer_note ? `<p><strong>Note:</strong> ${order.buyer_note}</p>` : ""}</div>
+      <div class="panel table-wrap"><table><thead><tr><th>Item</th><th>Variant</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead><tbody>${(order.items || []).map((item) => `<tr><td>${item.listing_title_snapshot}</td><td>${item.variant_label_snapshot || ""}</td><td>${item.quantity}</td><td>${Number(item.unit_price_etb || 0).toLocaleString()} ETB</td><td>${Number(item.subtotal_etb || 0).toLocaleString()} ETB</td></tr>`).join("")}</tbody></table></div>
+      <div class="panel"><h3>Status History</h3>${(order.history || []).map((row) => `<p><strong>${row.from_status || "new"} -> ${row.to_status}</strong><br><span class="muted">${new Date(row.created_at).toLocaleString()} ${row.note || ""}</span></p>`).join("") || `<p class="muted">No history yet.</p>`}</div>`;
+    }
+    document.querySelector("[data-search]").addEventListener("input", () => { page = 1; load(); });
+    document.querySelector("[data-status]").addEventListener("change", () => { page = 1; load(); });
+    await load();
+  }
+
   function renderPhoneRows(rows) {
     const body = document.querySelector("[data-phone-rows]");
     if (!body) return;
@@ -732,5 +972,5 @@ const Admin = (() => {
     };
   }
 
-  return { login, dashboard, products, categories, carts, settings, admins, withPageLoading };
+  return { login, dashboard, products, categories, carts, marketplaceSellers, marketplaceListings, marketplaceFeePlans, marketplacePayments, marketplaceOrders, settings, admins, withPageLoading };
 })();

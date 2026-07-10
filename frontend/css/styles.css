@@ -79,6 +79,7 @@ button, input, select, textarea { font: inherit; }
   text-decoration-thickness: 3px;
   text-underline-offset: 8px;
 }
+.sell-nav-button { min-height: 36px; padding: 0 12px; }
 .mobile-toggle { display: none; }
 
 .hero {
@@ -373,6 +374,24 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   margin-bottom: 12px;
 }
 .cart-row img { width: 70px; height: 70px; object-fit: cover; border-radius: 8px; }
+.cart-image-placeholder {
+  width: 70px;
+  height: 70px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+  text-align: center;
+}
+.cart-result-order {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(7, 131, 66, 0.18);
+}
+.cart-result-order p { margin: 4px 0; }
 .notice {
   padding: 20px;
   border-radius: 8px;

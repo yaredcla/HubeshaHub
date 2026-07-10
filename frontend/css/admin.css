@@ -122,6 +122,16 @@ label { display: grid; gap: 6px; color: var(--muted); font-size: .9rem; font-wei
 }
 .btn.secondary { background: var(--paper); color: var(--ink); border-color: var(--line); }
 .btn.danger { background: var(--danger); }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #fff4c4;
+  color: #5e4308;
+  font-weight: 850;
+}
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; min-width: 720px; }

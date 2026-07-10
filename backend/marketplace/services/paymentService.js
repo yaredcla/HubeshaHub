@@ -1,0 +1,142 @@
+const paymentRepository = require("../repositories/paymentRepository");
+const listingRepository = require("../repositories/listingRepository");
+const sellerRepository = require("../repositories/sellerRepository");
+const auditService = require("./auditService");
+const chapaService = require("../payments/chapaService");
+const { parsePagination, cleanSearch } = require("../validators/query");
+
+function listingPaymentContract() {
+  return {
+    owner: "system",
+    permissions: ["record_payment_attempt", "verify_payment"],
+    providerIntegrated: true,
+    enabled: true
+  };
+}
+
+async function initializeListingPayment(sellerId, listingId, feePlanId) {
+  const [seller, listing, feePlan] = await Promise.all([
+    sellerRepository.findSellerById(sellerId),
+    listingRepository.getSellerListing(sellerId, listingId),
+    paymentRepository.getFeePlan(feePlanId, true)
+  ]);
+  if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
+  if (listing.status !== "approved_for_payment" && listing.status !== "expired") {
+    throw Object.assign(new Error("Listing is not eligible for payment."), { status: 409 });
+  }
+  if (!feePlan) throw Object.assign(new Error("Selected fee plan is not active."), { status: 400 });
+  if (listing.status !== "expired" && await paymentRepository.hasSuccessfulPaymentForListing(listingId)) {
+    throw Object.assign(new Error("This listing already has a successful payment."), { status: 409 });
+  }
+  const reference = chapaService.txRef();
+  const payment = await paymentRepository.createPendingPayment({
+    sellerId,
+    listingId,
+    feePlanId,
+    amountEtb: feePlan.price_etb,
+    reference,
+    paymentType: listing.status === "expired" ? "renewal" : "initial"
+  });
+  const chapa = await chapaService.initializeTransaction({ payment, seller, listing, feePlan });
+  const checkoutUrl = chapa.data?.checkout_url || chapa.data?.checkoutUrl || chapa.checkout_url || "";
+  if (!checkoutUrl) throw Object.assign(new Error("Chapa did not return a checkout URL."), { status: 502 });
+  await paymentRepository.updateCheckoutUrl(payment.id, checkoutUrl, chapa);
+  await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "chapa_payment_initialized", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: listingId, fee_plan_id: feePlanId } });
+  return { checkout_url: checkoutUrl, transaction_reference: reference, payment_status: "pending" };
+}
+
+function assertVerified(payment, verification) {
+  if (!verification.ok) throw Object.assign(new Error("Payment is not successful yet."), { status: 409, verification });
+  if (verification.reference !== payment.transaction_reference) throw Object.assign(new Error("Transaction reference mismatch."), { status: 409, verification });
+  if (Number(verification.amount).toFixed(2) !== Number(payment.amount_etb).toFixed(2)) throw Object.assign(new Error("Payment amount mismatch."), { status: 409, verification });
+  if (verification.currency !== "ETB") throw Object.assign(new Error("Payment currency mismatch."), { status: 409, verification });
+}
+
+async function verifyPayment(reference, sellerId = null) {
+  const payment = await paymentRepository.findPaymentByReference(reference);
+  if (!payment) throw Object.assign(new Error("Payment not found."), { status: 404 });
+  if (sellerId && payment.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
+  if (payment.payment_status === "successful" && payment.publication_processed_at) {
+    return { payment_status: "successful", listing_status: "published", transaction_reference: reference, already_processed: true };
+  }
+  const verification = await chapaService.verifyTransaction(reference);
+  try {
+    assertVerified(payment, verification);
+  } catch (error) {
+    await paymentRepository.markPaymentFailed(reference, { ...verification, failureReason: error.message }, verification.providerStatus === "cancelled" ? "cancelled" : "failed");
+    throw error;
+  }
+  const result = await paymentRepository.processSuccessfulPayment(reference, verification);
+  await auditService.recordAuditLog({ actorType: "system", actorId: null, action: result.alreadyProcessed ? "payment_verification_rechecked" : "listing_published_after_verified_payment", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: payment.listing_id, transaction_reference: reference } });
+  return { payment_status: "successful", listing_status: result.listing?.status || "published", transaction_reference: reference, published: Boolean(result.published), already_processed: Boolean(result.alreadyProcessed) };
+}
+
+async function paymentStatus(reference, sellerId) {
+  const payment = await paymentRepository.findPaymentByReference(reference);
+  if (!payment || payment.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
+  if (payment.payment_status === "pending") {
+    try {
+      return await verifyPayment(reference, sellerId);
+    } catch {
+      return { payment_status: "pending", listing_status: payment.listing_status, transaction_reference: reference };
+    }
+  }
+  return { payment_status: payment.payment_status, listing_status: payment.listing_status, transaction_reference: reference, failure_reason: payment.failure_reason || "" };
+}
+
+async function listSellerPayments(sellerId, query) {
+  return paymentRepository.listSellerPayments({ sellerId, status: cleanSearch(query.status), ...parsePagination(query) });
+}
+
+async function listAdminPayments(query) {
+  return paymentRepository.listAdminPayments(query);
+}
+
+async function getAdminPayment(id) {
+  return paymentRepository.getAdminPayment(id);
+}
+
+async function verifyAdminPayment(id) {
+  const payment = await paymentRepository.getAdminPayment(id);
+  if (!payment) throw Object.assign(new Error("Payment not found."), { status: 404 });
+  return verifyPayment(payment.transaction_reference);
+}
+
+async function processWebhook(rawBody, headers) {
+  const signature = headers["chapa-signature"] || headers["x-chapa-signature"];
+  const valid = chapaService.verifyWebhookSignature(rawBody, signature);
+  let payload = {};
+  try { payload = JSON.parse(rawBody.toString("utf8")); } catch {}
+  const reference = payload.tx_ref || payload.trx_ref || payload.data?.tx_ref || payload.data?.trx_ref || "";
+  const event = await paymentRepository.recordWebhookEvent({
+    fingerprint: chapaService.webhookFingerprint(rawBody, reference),
+    reference,
+    signatureValid: valid,
+    payload
+  });
+  if (!event) return { duplicate: true };
+  if (!valid) {
+    await paymentRepository.updateWebhookEvent(event.id, "rejected", "Invalid signature");
+    throw Object.assign(new Error("Invalid webhook signature."), { status: 401 });
+  }
+  try {
+    if (reference) await verifyPayment(reference);
+    await paymentRepository.updateWebhookEvent(event.id, "processed");
+    return { processed: true };
+  } catch (error) {
+    await paymentRepository.updateWebhookEvent(event.id, "failed", error.message);
+    return { processed: false };
+  }
+}
+
+module.exports = {
+  listingPaymentContract,
+  initializeListingPayment,
+  verifyPayment,
+  paymentStatus,
+  listSellerPayments,
+  listAdminPayments,
+  getAdminPayment,
+  verifyAdminPayment,
+  processWebhook
+};

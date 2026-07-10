@@ -57,12 +57,19 @@ export default function CartScreen() {
     setSubmitting(true);
     try {
       const response = await api.submitCart({
-        customerName,
-        customerPhone,
-        note,
-        items: items.map((item) => ({
-          productId: item.productId,
-          variantId: item.variantId || null,
+        buyer_name: customerName,
+        buyer_phone: customerPhone,
+        buyer_note: note,
+        client_submission_id: `${Date.now()}-${Math.random()}`,
+        items: items.map((item) => item.source === "marketplace" ? ({
+          source: "marketplace",
+          listing_id: item.listingId,
+          variant_id: item.variantId || null,
+          quantity: item.quantity
+        }) : ({
+          source: "habesha_hub",
+          product_id: item.productId,
+          variant_id: item.variantId || null,
           quantity: item.quantity
         }))
       });
@@ -93,8 +100,8 @@ export default function CartScreen() {
             <Text style={styles.total}>Total: {money(total)}</Text>
             {result ? (
               <View style={styles.success}>
-                <Text style={styles.cartId}>{result.cart.cart_code}</Text>
                 <Text style={styles.successText}>{result.message}</Text>
+                {(result.orders || []).map((order) => <Text key={order.cart_code} style={styles.cartId}>{order.cart_code} {order.source === "marketplace" ? `- ${order.seller_name || "Seller"}` : "- Habesha Hub"}</Text>)}
               </View>
             ) : null}
           </View>
@@ -134,7 +141,7 @@ export default function CartScreen() {
           <Pressable style={styles.modalBackdrop} onPress={() => setCallOpen(false)}>
             <Pressable style={styles.callPanel} onPress={() => {}}>
               <Text style={styles.formTitle}>Call us with your Cart ID</Text>
-              <Text style={styles.help}>{result?.cart?.cart_code ? `Your Cart ID is ${result.cart.cart_code}.` : "Submit your cart first, then provide the generated Cart ID."}</Text>
+              <Text style={styles.help}>{result?.orders?.length ? `Your Cart IDs are ${result.orders.map((order) => order.cart_code).join(", ")}.` : "Submit your cart first, then provide the generated Cart ID."}</Text>
               {phonesLoading ? <Text style={styles.help}>Loading phone numbers...</Text> : phones.length ? phones.map((phone) => (
                 <Button key={phone.id || phone.label} title={`${phone.label}: ${phone.phone_number}`} variant="secondary" onPress={() => Linking.openURL(`tel:${phone.phone_number}`)} />
               )) : <Text style={styles.help}>Phone numbers are not available yet.</Text>}

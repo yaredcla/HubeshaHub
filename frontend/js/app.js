@@ -277,12 +277,22 @@ function setupNav(active) {
     <div class="nav-links">
       <a href="index.html" class="${active === "home" ? "active" : ""}">Home</a>
       <a href="products.html" class="${active === "products" ? "active" : ""}">Products</a>
+      <a href="marketplace.html" class="${active === "marketplace" ? "active" : ""}">Marketplace</a>
       <a href="categories.html" class="${active === "categories" ? "active" : ""}">Categories</a>
       <a href="cart.html" class="${active === "cart" ? "active" : ""}">Cart (<span data-cart-count>0</span>)</a>
       <a href="contact.html" class="${active === "contact" ? "active" : ""}">Contact</a>
+      <button class="btn secondary sell-nav-button" data-sell-button type="button">Sell</button>
     </div>`;
   nav.querySelector("[data-menu]")?.addEventListener("click", () => {
     nav.querySelector(".nav-links").classList.toggle("open");
+  });
+  nav.querySelector("[data-sell-button]")?.addEventListener("click", async () => {
+    try {
+      const status = await api.get("/api/marketplace/auth/status");
+      location.href = status.redirect_to || "/api/marketplace/auth/google";
+    } catch {
+      location.href = "/sell/login.html";
+    }
   });
   updateCartBadge();
 }
@@ -338,9 +348,11 @@ function variantPrice(product, variant) {
 
 function addProductToCart(product, variant = null) {
   const cart = getCart();
-  const existing = cart.find((item) => item.productId === product.id && (item.variantId || "") === (variant?.id || ""));
+  const existing = cart.find((item) => (item.source || "habesha_hub") === "habesha_hub" && item.productId === product.id && (item.variantId || "") === (variant?.id || ""));
   if (existing) existing.quantity += 1;
   else cart.push({
+    source: "habesha_hub",
+    key: `hub:${product.id}:${variant?.id || ""}`,
     productId: product.id,
     variantId: variant?.id || null,
     name: product.name,
@@ -351,6 +363,85 @@ function addProductToCart(product, variant = null) {
   });
   setCart(cart);
   toast("Product added to cart.");
+}
+
+function marketplaceImages(listing) {
+  const images = Array.isArray(listing.images) ? listing.images : [];
+  const normalized = images.map((image) => ({ url: image.url || image.secure_url || image.image_url || "", alt: image.alt_text || listing.title })).filter((image) => image.url);
+  if (!normalized.length && listing.main_image_url) normalized.push({ url: listing.main_image_url, alt: listing.title });
+  return normalized;
+}
+
+function marketplacePrice(listing, variant = null) {
+  return Math.max(Number(listing.price_etb || 0) + Number(variant?.price_adjustment_etb || 0), 0);
+}
+
+function marketplaceVariantLabel(variant) {
+  if (!variant) return "";
+  return [variant.label, variant.sku ? `SKU: ${variant.sku}` : ""].filter(Boolean).join(" | ");
+}
+
+function addMarketplaceToCart(listing, variant = null) {
+  const cart = getCart();
+  const key = `marketplace:${listing.id}:${variant?.id || ""}`;
+  const existing = cart.find((item) => item.key === key);
+  if (existing) existing.quantity += 1;
+  else {
+    const images = marketplaceImages(listing);
+    cart.push({
+      source: "marketplace",
+      key,
+      listingId: listing.id,
+      variantId: variant?.id || null,
+      name: listing.title,
+      variantLabel: marketplaceVariantLabel(variant),
+      price: marketplacePrice(listing, variant),
+      image: images[0]?.url || "",
+      sellerName: listing.seller_name || listing.business_name || "Marketplace seller",
+      sellerPhone: listing.seller_phone || listing.phone_number || "",
+      quantity: 1
+    });
+  }
+  setCart(cart);
+  toast("Marketplace item added to cart.");
+}
+
+function marketplaceCard(listing) {
+  const images = marketplaceImages(listing);
+  const image = images[0]?.url || "";
+  const hasVariants = Array.isArray(listing.variants) && listing.variants.length > 0;
+  const slug = listing.slug || listing.id;
+  return `
+    <article class="card">
+      ${image
+        ? `<button class="product-media-button" data-marketplace-preview="${escapeHtml(listing.id)}" type="button" aria-label="Preview ${escapeHtml(listing.title)}"><img class="card-media" src="${escapeHtml(image)}" alt="${escapeHtml(listing.title)}" loading="lazy"></button>`
+        : `<a class="product-media-link" href="marketplace-listing.html?id=${escapeHtml(slug)}"><div class="card-media image-placeholder">Image unavailable</div></a>`}
+      <div class="card-body">
+        <span class="pill">${escapeHtml(listing.category_name || "Marketplace")}</span>
+        <h3><a href="marketplace-listing.html?id=${escapeHtml(slug)}">${escapeHtml(listing.title)}</a></h3>
+        <p class="muted">Sold by ${escapeHtml(listing.seller_name || listing.business_name || "seller")}</p>
+        <p class="price">${money(listing.price_etb)}</p>
+        ${hasVariants
+          ? `<a class="btn" href="marketplace-listing.html?id=${escapeHtml(slug)}">Choose Options</a>`
+          : `<button class="btn" data-add-marketplace="${escapeHtml(listing.id)}" type="button">Add to Cart</button>`}
+      </div>
+    </article>`;
+}
+
+function bindMarketplaceCards(listings) {
+  document.querySelectorAll("[data-add-marketplace]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const listing = listings.find((item) => item.id === button.dataset.addMarketplace);
+      if (!listing) return;
+      withButtonLoading(button, "Adding...", async () => addMarketplaceToCart(listing));
+    });
+  });
+  document.querySelectorAll("[data-marketplace-preview]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const listing = listings.find((item) => item.id === button.dataset.marketplacePreview);
+      openImagePreview(marketplaceImages(listing), 0, listing?.title || "Marketplace image");
+    });
+  });
 }
 
 function bindAddButtons(products) {
@@ -535,6 +626,105 @@ async function initProducts() {
   await render(1);
 }
 
+async function initMarketplace() {
+  setupNav("marketplace");
+  await loadSite();
+  const params = new URLSearchParams(location.search);
+  const category = params.get("category") || "";
+  const categories = await api.get("/api/marketplace/categories");
+  const categorySelect = document.querySelector("[data-category-filter]");
+  categorySelect.innerHTML = `<option value="">All marketplace categories</option>${categories.map((c) => `<option value="${c.slug}">${escapeHtml(c.name)}</option>`).join("")}`;
+  categorySelect.value = category;
+
+  async function render(page = 1) {
+    const list = document.querySelector("[data-marketplace-listings]");
+    list.innerHTML = inlineLoading("Loading marketplace listings...");
+    try {
+      const search = document.querySelector("[data-search]").value;
+      const selectedCategory = categorySelect.value;
+      const result = await api.get(`/api/marketplace/listings?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+      const items = Array.isArray(result.items) ? result.items : [];
+      list.innerHTML = items.map(marketplaceCard).join("") || `<p class="muted">No marketplace listings found.</p>`;
+      document.querySelector("[data-pagination]").innerHTML = `
+        <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
+        <span class="muted">Page ${result.page || page} of ${result.totalPages || 1}</span>
+        <button class="btn secondary" ${page >= (result.totalPages || 1) ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+      bindMarketplaceCards(items);
+      document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
+    } catch (error) {
+      list.innerHTML = `<p class="muted">Marketplace listings could not be loaded.</p>`;
+      toast(error.message, "error");
+    }
+  }
+  document.querySelector("[data-search]").addEventListener("input", () => render(1));
+  categorySelect.addEventListener("change", () => render(1));
+  await render(1);
+}
+
+async function initMarketplaceDetail() {
+  setupNav("marketplace");
+  await loadSite();
+  const id = new URLSearchParams(location.search).get("id");
+  const listing = await api.get(`/api/marketplace/listings/${encodeURIComponent(id)}`);
+  document.querySelector("[data-title]").textContent = listing.title;
+  document.querySelector("[data-category]").textContent = listing.category_name || "Marketplace";
+  document.querySelector("[data-price]").textContent = money(listing.price_etb);
+  document.querySelector("[data-description]").textContent = listing.description || "";
+  document.querySelector("[data-stock]").textContent = `${Number(listing.stock_quantity || 0)} available`;
+  document.querySelector("[data-seller]").textContent = listing.seller_name || listing.business_name || "Marketplace seller";
+  const variantWrap = document.querySelector("[data-variant-wrap]");
+  const variantSelect = document.querySelector("[data-variant]");
+  if (listing.variants?.length) {
+    variantWrap.hidden = false;
+    variantSelect.innerHTML = `<option value="">Choose size, color, or model</option>${listing.variants.map((variant) => {
+      const disabled = Number(variant.stock_quantity || 0) <= 0 ? "disabled" : "";
+      const suffix = Number(variant.price_adjustment_etb) ? ` - ${money(marketplacePrice(listing, variant))}` : "";
+      return `<option value="${variant.id}" ${disabled}>${escapeHtml(marketplaceVariantLabel(variant))}${suffix}${disabled ? " (out of stock)" : ""}</option>`;
+    }).join("")}`;
+    variantSelect.addEventListener("change", () => {
+      const selected = listing.variants.find((variant) => variant.id === variantSelect.value);
+      document.querySelector("[data-price]").textContent = money(marketplacePrice(listing, selected));
+      document.querySelector("[data-stock]").textContent = selected ? `${Number(selected.stock_quantity || 0)} available` : `${Number(listing.stock_quantity || 0)} available`;
+    });
+  }
+  const images = marketplaceImages(listing);
+  const main = document.querySelector("[data-main-image]");
+  const notice = document.createElement("div");
+  notice.className = "gallery-notice";
+  notice.hidden = true;
+  main.after(notice);
+  if (images.length) {
+    main.src = images[0].url;
+    main.alt = listing.title;
+    main.classList.add("is-previewable");
+    main.addEventListener("click", () => openImagePreview(images, Math.max(images.findIndex((image) => image.url === main.src), 0), listing.title));
+    main.onerror = () => {
+      notice.textContent = "Image could not be loaded.";
+      notice.hidden = false;
+    };
+  } else {
+    main.hidden = true;
+    notice.textContent = "Image unavailable.";
+    notice.hidden = false;
+  }
+  document.querySelector("[data-thumbs]").innerHTML = images.map((image, index) => `<img class="${index === 0 ? "active" : ""}" src="${escapeHtml(image.url)}" alt="${escapeHtml(image.alt || listing.title)}" data-src="${escapeHtml(image.url)}">`).join("");
+  document.querySelectorAll("[data-src]").forEach((thumb) => thumb.addEventListener("click", () => {
+    main.src = thumb.dataset.src;
+    main.hidden = false;
+    notice.hidden = true;
+    document.querySelectorAll("[data-src]").forEach((node) => node.classList.remove("active"));
+    thumb.classList.add("active");
+  }));
+  document.querySelector("[data-add-detail]").addEventListener("click", () => {
+    const selected = listing.variants?.length ? listing.variants.find((variant) => variant.id === variantSelect.value) : null;
+    if (listing.variants?.length && !selected) {
+      toast("Please choose a listing option.");
+      return;
+    }
+    withButtonLoading(document.querySelector("[data-add-detail]"), "Adding...", async () => addMarketplaceToCart(listing, selected));
+  });
+}
+
 async function initCategories() {
   setupNav("categories");
   await loadSite();
@@ -636,8 +826,8 @@ async function initCart() {
     const total = cart.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0);
     document.querySelector("[data-cart-items]").innerHTML = cart.map((item, index) => `
       <div class="cart-row">
-        <img src="${item.image}" alt="${item.name}">
-        <div><strong>${item.name}</strong>${item.variantLabel ? `<br><span class="muted">${item.variantLabel}</span>` : ""}<br><span class="muted">${money(item.price)}</span></div>
+        ${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}">` : `<div class="cart-image-placeholder">No image</div>`}
+        <div><strong>${escapeHtml(item.name)}</strong>${item.variantLabel ? `<br><span class="muted">${escapeHtml(item.variantLabel)}</span>` : ""}<br><span class="muted">${money(item.price)}</span>${item.source === "marketplace" ? `<br><span class="muted">Sold by ${escapeHtml(item.sellerName || "marketplace seller")}</span>` : ""}</div>
         <input class="field" type="number" min="1" value="${item.quantity}" data-qty="${index}">
         <strong>${money(Number(item.price) * Number(item.quantity))}</strong>
         <button class="btn danger remove" type="button" data-remove="${index}">X</button>
@@ -665,13 +855,20 @@ async function initCart() {
           const cart = getCart();
           if (!cart.length) return toast("Add products before submitting.", "error");
           const data = new FormData(form);
-          const result = await api.post("/api/carts", {
-            customerName: data.get("customerName"),
-            customerPhone: data.get("customerPhone"),
-            note: data.get("note"),
-            items: cart.map((item) => ({
-              productId: item.productId,
-              variantId: item.variantId || null,
+          const result = await api.post("/api/checkout/cart-requests", {
+            buyer_name: data.get("customerName"),
+            buyer_phone: data.get("customerPhone"),
+            buyer_note: data.get("note"),
+            client_submission_id: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+            items: cart.map((item) => (item.source === "marketplace" ? {
+              source: "marketplace",
+              listing_id: item.listingId,
+              variant_id: item.variantId || null,
+              quantity: item.quantity
+            } : {
+              source: "habesha_hub",
+              product_id: item.productId,
+              variant_id: item.variantId || null,
               quantity: item.quantity
             }))
           });
@@ -679,8 +876,13 @@ async function initCart() {
         render();
         form.reset();
         toast("Cart submitted successfully.");
-        document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${result.cart.cart_code}</strong><p>${result.message}</p></div>`;
-        setupCallWidget(result.cart.cart_code);
+        const orders = Array.isArray(result.orders) ? result.orders : [];
+        document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${escapeHtml(result.message || "Cart submitted successfully.")}</strong>${orders.map((order) => `
+          <div class="cart-result-order">
+            <p><strong>${escapeHtml(order.cart_code)}</strong> - ${escapeHtml(order.source === "marketplace" ? `Seller: ${order.seller_name || ""}` : "Habesha Hub")}</p>
+            ${order.seller_phone ? `<p><a href="tel:${escapeHtml(order.seller_phone)}">Call ${escapeHtml(order.seller_phone)}</a></p>` : ""}
+          </div>`).join("")}</div>`;
+        setupCallWidget(orders.map((order) => order.cart_code).join(", "));
       });
       });
     } catch (error) {
@@ -716,4 +918,4 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeImagePreview();
 });
 
-window.Storefront = { initHome, initProducts, initCategories, initProductDetail, initCart, initContact };
+window.Storefront = { initHome, initProducts, initMarketplace, initMarketplaceDetail, initCategories, initProductDetail, initCart, initContact };

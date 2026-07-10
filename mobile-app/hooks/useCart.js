@@ -32,12 +32,42 @@ export function CartProvider({ children }) {
         ...current,
         {
           key,
+          source: "habesha_hub",
           productId: product.id,
           variantId: variant?.id || null,
           name: product.name,
           variantLabel: variantLabel(variant),
           price: variantPrice(product, variant),
           image: product.images?.[0]?.url || "",
+          quantity: 1
+        }
+      ];
+    });
+  }, []);
+
+  const addMarketplaceItem = useCallback((listing, variant = null) => {
+    setItems((current) => {
+      const key = `marketplace:${listing.id}:${variant?.id || ""}`;
+      const existing = current.find((item) => item.key === key);
+      if (existing) {
+        return current.map((item) => item.key === key ? { ...item, quantity: item.quantity + 1 } : item);
+      }
+      const image = listing.images?.[0]?.url || listing.main_image_url || "";
+      const price = Math.max(Number(listing.price_etb || 0) + Number(variant?.price_adjustment_etb || 0), 0);
+      const variantLabelText = [variant?.label, variant?.sku ? `SKU: ${variant.sku}` : ""].filter(Boolean).join(" | ");
+      return [
+        ...current,
+        {
+          key,
+          source: "marketplace",
+          listingId: listing.id,
+          variantId: variant?.id || null,
+          name: listing.title,
+          variantLabel: variantLabelText,
+          price,
+          image,
+          sellerName: listing.seller_name || listing.business_name || "Marketplace seller",
+          sellerPhone: listing.seller_phone || listing.phone_number || "",
           quantity: 1
         }
       ];
@@ -59,10 +89,11 @@ export function CartProvider({ children }) {
     count: items.reduce((sum, item) => sum + item.quantity, 0),
     total: items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0),
     addItem,
+    addMarketplaceItem,
     updateQuantity,
     removeItem,
     clearCart
-  }), [items, addItem, updateQuantity, removeItem, clearCart]);
+  }), [items, addItem, addMarketplaceItem, updateQuantity, removeItem, clearCart]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
