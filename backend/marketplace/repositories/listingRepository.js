@@ -37,7 +37,9 @@ async function listPublishedListings({ search, category, page, limit, offset }) 
   const params = [`%${search}%`, category, limit, offset];
   const where = `
     l.status = 'published'
+    AND l.deleted_at IS NULL
     AND (l.expires_at IS NULL OR l.expires_at > NOW())
+    AND s.deleted_at IS NULL
     AND s.seller_status = 'active'
     AND c.is_active = TRUE
     AND c.allow_seller_listings = TRUE
@@ -78,7 +80,9 @@ async function findPublishedListingBySlug(slug) {
     `${publicListingSelect}
      WHERE l.slug = $1
        AND l.status = 'published'
+       AND l.deleted_at IS NULL
        AND (l.expires_at IS NULL OR l.expires_at > NOW())
+       AND s.deleted_at IS NULL
        AND s.seller_status = 'active'
        AND c.is_active = TRUE
        AND c.allow_seller_listings = TRUE
@@ -110,7 +114,9 @@ async function listAdminListings(filters = {}) {
     FROM marketplace_listings l
     JOIN marketplace_sellers s ON s.id = l.seller_id
     JOIN categories c ON c.id = l.category_id
-    WHERE ($1 = '' OR l.status = $1)
+    WHERE l.deleted_at IS NULL
+      AND s.deleted_at IS NULL
+      AND ($1 = '' OR l.status = $1)
       AND ($2 = '%%' OR l.title ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2 OR s.full_name ILIKE $2 OR c.name ILIKE $2)
     ORDER BY l.created_at DESC
     LIMIT 200
@@ -122,6 +128,7 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
   const params = [sellerId, `%${search}%`, status, limit, offset];
   const where = `
     l.seller_id = $1
+    AND l.deleted_at IS NULL
     AND ($2 = '%%' OR l.title ILIKE $2 OR c.name ILIKE $2 OR l.status ILIKE $2)
     AND ($3 = '' OR l.status = $3)
   `;
@@ -156,7 +163,7 @@ async function getSellerListing(sellerId, listingId) {
         FROM marketplace_listing_variants variant WHERE variant.listing_id = l.id), '[]') AS variants
      FROM marketplace_listings l
      JOIN categories c ON c.id = l.category_id
-     WHERE l.id = $1 AND l.seller_id = $2
+     WHERE l.id = $1 AND l.seller_id = $2 AND l.deleted_at IS NULL
      GROUP BY l.id, c.name`,
     [listingId, sellerId]
   );
@@ -165,7 +172,7 @@ async function getSellerListing(sellerId, listingId) {
 
 async function slugExists(slug, excludeId = null) {
   const params = excludeId ? [slug, excludeId] : [slug];
-  const sql = excludeId ? "SELECT 1 FROM marketplace_listings WHERE slug = $1 AND id <> $2" : "SELECT 1 FROM marketplace_listings WHERE slug = $1";
+  const sql = excludeId ? "SELECT 1 FROM marketplace_listings WHERE slug = $1 AND id <> $2 AND deleted_at IS NULL" : "SELECT 1 FROM marketplace_listings WHERE slug = $1 AND deleted_at IS NULL";
   const result = await query(sql, params);
   return result.rowCount > 0;
 }
@@ -185,7 +192,7 @@ async function updateSellerListing(sellerId, listingId, data, slug) {
     `UPDATE marketplace_listings
      SET category_id = $1, title = $2, slug = $3, description = $4, condition = $5,
        price_etb = $6, stock_quantity = $7, location = $8, brand = $9, updated_at = NOW()
-     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected')
+     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
      RETURNING *`,
     [data.category_id, data.title, slug, data.description, data.condition, data.price_etb, data.stock_quantity, data.location, data.brand, listingId, sellerId]
   );
@@ -195,7 +202,7 @@ async function updateSellerListing(sellerId, listingId, data, slug) {
 async function deleteSellerListing(sellerId, listingId) {
   const listing = await getSellerListing(sellerId, listingId);
   if (!listing || !["draft", "rejected"].includes(listing.status)) return null;
-  await query("DELETE FROM marketplace_listings WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected')", [listingId, sellerId]);
+  await query("DELETE FROM marketplace_listings WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND deleted_at IS NULL", [listingId, sellerId]);
   return listing;
 }
 
@@ -219,7 +226,7 @@ async function findOwnedListingImage(sellerId, listingId, imageId) {
     `SELECT image.*
      FROM marketplace_listing_images image
      JOIN marketplace_listings l ON l.id = image.listing_id
-     WHERE image.id = $1 AND image.listing_id = $2 AND l.seller_id = $3`,
+     WHERE image.id = $1 AND image.listing_id = $2 AND l.seller_id = $3 AND l.deleted_at IS NULL`,
     [imageId, listingId, sellerId]
   );
   return rows[0];
@@ -268,7 +275,7 @@ async function submitForReview(sellerId, listingId) {
        submitted_for_review_at = NOW(),
        rejection_reason = '',
        updated_at = NOW()
-     WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected')
+     WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
      RETURNING *`,
     [listingId, sellerId]
   );
@@ -287,7 +294,7 @@ async function getAdminListing(id) {
      FROM marketplace_listings l
      JOIN marketplace_sellers s ON s.id = l.seller_id
      JOIN categories c ON c.id = l.category_id
-     WHERE l.id = $1
+     WHERE l.id = $1 AND l.deleted_at IS NULL
      GROUP BY l.id, c.name, c.slug, s.email, s.phone_number, s.business_name, s.full_name`,
     [id]
   );
@@ -306,6 +313,49 @@ async function updateListingModeration({ id, status, rejectionReason, adminId })
      RETURNING *`,
     [status, rejectionReason || "", adminId, id]
   );
+  return rows[0];
+}
+
+async function updateAdminListingStatus({ id, status, rejectionReason, adminId, pendingOnly = true }) {
+  const { rows } = await query(
+    `UPDATE marketplace_listings
+     SET status = $1,
+       rejection_reason = $2,
+       reviewed_at = COALESCE(reviewed_at, NOW()),
+       reviewed_by_admin_id = $3,
+       updated_at = NOW()
+     WHERE id = $4 AND deleted_at IS NULL ${pendingOnly ? "AND status = 'pending_review'" : ""}
+     RETURNING *`,
+    [status, rejectionReason || "", adminId, id]
+  );
+  return rows[0];
+}
+
+async function updateAdminListing({ id, data, slug }) {
+  const { rows } = await query(
+    `UPDATE marketplace_listings
+     SET category_id = $1, title = $2, slug = $3, description = $4, condition = $5,
+       price_etb = $6, stock_quantity = $7, location = $8, brand = $9, updated_at = NOW()
+     WHERE id = $10 AND deleted_at IS NULL
+     RETURNING *`,
+    [data.category_id, data.title, slug, data.description, data.condition, data.price_etb, data.stock_quantity, data.location, data.brand, id]
+  );
+  return rows[0];
+}
+
+async function softDeleteAdminListing({ id, adminId, note }) {
+  const { rows } = await query(
+    `UPDATE marketplace_listings
+     SET deleted_at = NOW(), deleted_by_admin_id = $1, deletion_note = $2, status = 'paused', updated_at = NOW()
+     WHERE id = $3 AND deleted_at IS NULL
+     RETURNING *`,
+    [adminId, note || "Deleted by Super Admin", id]
+  );
+  return rows[0];
+}
+
+async function findListingImage(listingId, imageId) {
+  const { rows } = await query("SELECT * FROM marketplace_listing_images WHERE id = $1 AND listing_id = $2", [imageId, listingId]);
   return rows[0];
 }
 
@@ -347,6 +397,10 @@ module.exports = {
   submitForReview,
   getAdminListing,
   updateListingModeration,
+  updateAdminListingStatus,
+  updateAdminListing,
+  softDeleteAdminListing,
+  findListingImage,
   listAdminCategoryRequests,
   listFeePlans
 };

@@ -1,25 +1,25 @@
 const { query } = require("../../config/db");
 
 const publicSellerFields = `
-  id, google_sub, email, full_name, profile_image_url, phone_number, whatsapp_number,
+  id, google_sub, email, full_name, profile_image_url, profile_image_public_id, phone_number, whatsapp_number,
   business_name, business_description, location, seller_status, onboarding_complete,
   terms_accepted_at, onboarding_completed_at, status_admin_note, status_changed_at,
-  status_changed_by_admin_id, created_at, updated_at, last_login_at
+  status_changed_by_admin_id, deleted_at, deleted_by_admin_id, deletion_note, created_at, updated_at, last_login_at
 `;
 const adminSellerFields = `
-  s.id, s.google_sub, s.email, s.full_name, s.profile_image_url, s.phone_number, s.whatsapp_number,
+  s.id, s.google_sub, s.email, s.full_name, s.profile_image_url, s.profile_image_public_id, s.phone_number, s.whatsapp_number,
   s.business_name, s.business_description, s.location, s.seller_status, s.onboarding_complete,
   s.terms_accepted_at, s.onboarding_completed_at, s.status_admin_note, s.status_changed_at,
-  s.status_changed_by_admin_id, s.created_at, s.updated_at, s.last_login_at
+  s.status_changed_by_admin_id, s.deleted_at, s.deleted_by_admin_id, s.deletion_note, s.created_at, s.updated_at, s.last_login_at
 `;
 
 async function findSellerById(id) {
-  const { rows } = await query(`SELECT ${publicSellerFields} FROM marketplace_sellers WHERE id = $1`, [id]);
+  const { rows } = await query(`SELECT ${publicSellerFields} FROM marketplace_sellers WHERE id = $1 AND deleted_at IS NULL`, [id]);
   return rows[0];
 }
 
 async function findSellerByGoogleSub(googleSub) {
-  const { rows } = await query(`SELECT ${publicSellerFields} FROM marketplace_sellers WHERE google_sub = $1`, [googleSub]);
+  const { rows } = await query(`SELECT ${publicSellerFields} FROM marketplace_sellers WHERE google_sub = $1 AND deleted_at IS NULL`, [googleSub]);
   return rows[0];
 }
 
@@ -31,11 +31,36 @@ async function upsertGoogleSeller(profile) {
      ON CONFLICT (google_sub) DO UPDATE SET
        email = EXCLUDED.email,
        full_name = EXCLUDED.full_name,
-       profile_image_url = EXCLUDED.profile_image_url,
+       profile_image_url = CASE
+         WHEN marketplace_sellers.profile_image_public_id <> '' THEN marketplace_sellers.profile_image_url
+         ELSE EXCLUDED.profile_image_url
+       END,
        last_login_at = NOW(),
        updated_at = NOW()
      RETURNING ${publicSellerFields}`,
     [googleSub, email, fullName, profileImageUrl]
+  );
+  return rows[0];
+}
+
+async function updateSellerProfileImage(sellerId, imageUrl, publicId) {
+  const { rows } = await query(
+    `UPDATE marketplace_sellers
+     SET profile_image_url = $1, profile_image_public_id = $2, updated_at = NOW()
+     WHERE id = $3 AND deleted_at IS NULL
+     RETURNING ${publicSellerFields}`,
+    [imageUrl || "", publicId || "", sellerId]
+  );
+  return rows[0];
+}
+
+async function deleteSellerProfileImage(sellerId) {
+  const { rows } = await query(
+    `UPDATE marketplace_sellers
+     SET profile_image_url = '', profile_image_public_id = '', updated_at = NOW()
+     WHERE id = $1 AND deleted_at IS NULL
+     RETURNING ${publicSellerFields}`,
+    [sellerId]
   );
   return rows[0];
 }
@@ -104,7 +129,8 @@ async function listAdminSellers(filters = {}) {
       COUNT(l.id)::int AS listing_count
      FROM marketplace_sellers s
      LEFT JOIN marketplace_listings l ON l.seller_id = s.id
-     WHERE ($1 = '' OR s.seller_status = $1)
+     WHERE s.deleted_at IS NULL
+       AND ($1 = '' OR s.seller_status = $1)
        AND ($2 = '%%' OR s.email ILIKE $2 OR s.business_name ILIKE $2 OR s.full_name ILIKE $2 OR s.location ILIKE $2)
      GROUP BY s.id
      ORDER BY s.created_at DESC
@@ -120,7 +146,7 @@ async function getAdminSeller(id) {
       COUNT(l.id)::int AS listing_count
      FROM marketplace_sellers s
      LEFT JOIN marketplace_listings l ON l.seller_id = s.id
-     WHERE s.id = $1
+     WHERE s.id = $1 AND s.deleted_at IS NULL
      GROUP BY s.id`,
     [id]
   );
@@ -142,13 +168,49 @@ async function updateSellerStatus({ sellerId, sellerStatus, adminNote, adminId }
   return rows[0];
 }
 
+async function countSellerHistory(sellerId) {
+  const { rows } = await query(
+    `SELECT
+      (SELECT COUNT(*)::int FROM marketplace_listings WHERE seller_id = $1) AS listing_count,
+      (SELECT COUNT(*)::int FROM marketplace_listing_payments WHERE seller_id = $1) AS payment_count,
+      (SELECT COUNT(*)::int FROM marketplace_listing_payment_batches WHERE seller_id = $1) AS batch_payment_count,
+      (SELECT COUNT(*)::int FROM marketplace_orders WHERE seller_id = $1) AS order_count,
+      (SELECT COUNT(*)::int FROM marketplace_category_requests WHERE seller_id = $1) AS request_count,
+      (SELECT COUNT(*)::int FROM marketplace_audit_logs WHERE actor_id = $1 OR entity_id = $1) AS audit_count`,
+    [sellerId]
+  );
+  return rows[0];
+}
+
+async function softDeleteSeller({ sellerId, adminId, note }) {
+  const { rows } = await query(
+    `UPDATE marketplace_sellers
+     SET deleted_at = NOW(), deleted_by_admin_id = $1, deletion_note = $2,
+       seller_status = 'rejected', google_sub = google_sub || ':deleted:' || id::text, updated_at = NOW()
+     WHERE id = $3 AND deleted_at IS NULL
+     RETURNING ${publicSellerFields}`,
+    [adminId, note || "Deleted by Super Admin", sellerId]
+  );
+  return rows[0];
+}
+
+async function hardDeleteSeller(sellerId) {
+  const { rowCount } = await query("DELETE FROM marketplace_sellers WHERE id = $1 AND deleted_at IS NULL", [sellerId]);
+  return rowCount > 0;
+}
+
 module.exports = {
   findSellerById,
   findSellerByGoogleSub,
   upsertGoogleSeller,
   updateSellerProfile,
+  updateSellerProfileImage,
+  deleteSellerProfileImage,
   getSellerDashboardSummary,
   listAdminSellers,
   getAdminSeller,
-  updateSellerStatus
+  updateSellerStatus,
+  countSellerHistory,
+  softDeleteSeller,
+  hardDeleteSeller
 };

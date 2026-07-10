@@ -226,15 +226,18 @@ const Admin = (() => {
           <div class="grid">
             <label>Name <input class="field" name="name" required></label>
             <label>Order <input class="field" name="display_order" type="number" value="0"></label>
+            <label>Marketplace Order <input class="field" name="sort_order" type="number" value="0"></label>
             <label>Image URL <input class="field" name="image_url"></label>
             <label>Upload Image <input class="field" data-upload type="file" accept="image/*"></label>
           </div>
           <label style="margin-top:14px">Description <textarea class="field" name="description"></textarea></label>
           <label style="margin-top:14px"><span><input type="checkbox" name="is_featured" value="true"> Featured on homepage</span></label>
+          <label style="margin-top:10px"><span><input type="checkbox" name="is_active" value="true" checked> Active</span></label>
+          <label style="margin-top:10px"><span><input type="checkbox" name="allow_seller_listings" value="true"> Allow seller marketplace listings</span></label>
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Category</button><button class="btn secondary" data-clear type="button">Clear</button></div>
         </form>
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Description</th><th>Featured</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
+      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Description</th><th>Featured</th><th>Active</th><th>Seller Listings</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
     renderCategoryRows(rows);
     bindCategoryForm(rows);
   }
@@ -243,7 +246,7 @@ const Admin = (() => {
     document.querySelector("[data-rows]").innerHTML = rows.map((row) => `
       <tr>
         <td><img class="thumb" src="${row.image_url || ""}" alt=""></td>
-        <td>${row.name}</td><td>${row.description}</td><td>${row.is_featured ? "Yes" : "No"}</td>
+        <td>${row.name}</td><td>${row.description}</td><td>${row.is_featured ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td><td>${row.allow_seller_listings ? "Yes" : "No"}</td>
         <td class="actions"><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
       </tr>`).join("");
   }
@@ -258,14 +261,16 @@ const Admin = (() => {
       });
       form.elements.id.value = row.id;
       form.elements.is_featured.checked = row.is_featured;
+      form.elements.is_active.checked = row.is_active;
+      form.elements.allow_seller_listings.checked = row.allow_seller_listings;
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
-      if (!confirm("Delete this category? Products will remain without a category.")) return;
+      if (!confirm("Delete this category? Used categories will be deactivated instead of removed.")) return;
       try {
         await runOnce(`delete-category-${button.dataset.delete}`, async () => {
           await withButtonLoading(button, "Deleting...", async () => {
-            await request(`/api/admin/categories/${button.dataset.delete}`, { method: "DELETE" });
-            toast("Category deleted successfully.");
+            const result = await request(`/api/admin/categories/${button.dataset.delete}`, { method: "DELETE" });
+            toast(result?.action === "deactivated" ? "Category is used, so it was deactivated." : "Category deleted successfully.");
             setTimeout(() => location.reload(), 450);
           });
         });
@@ -282,6 +287,8 @@ const Admin = (() => {
             const image = await uploadImage(document.querySelector("[data-upload]"));
             const body = values(form);
             body.is_featured = form.elements.is_featured.checked;
+            body.is_active = form.elements.is_active.checked;
+            body.allow_seller_listings = form.elements.allow_seller_listings.checked;
             if (image) body.image_url = image;
             await request(`/api/admin/categories${body.id ? `/${body.id}` : ""}`, {
               method: body.id ? "PUT" : "POST",
@@ -658,6 +665,7 @@ const Admin = (() => {
               ${seller.seller_status === "pending" ? `<button class="btn" data-status-change="${seller.id}" data-next-status="active">Approve</button><button class="btn danger" data-status-change="${seller.id}" data-next-status="rejected">Reject</button>` : ""}
               ${seller.seller_status === "active" ? `<button class="btn danger" data-status-change="${seller.id}" data-next-status="suspended">Suspend</button>` : ""}
               ${admin?.role === "super_admin" && seller.seller_status === "suspended" ? `<button class="btn" data-status-change="${seller.id}" data-next-status="active">Reactivate</button>` : ""}
+              ${admin?.role === "super_admin" && seller.seller_status === "rejected" ? `<button class="btn danger" data-delete-seller="${seller.id}">Delete</button>` : ""}
             </td>
           </tr>`).join("") || `<tr><td colspan="7">No marketplace sellers found.</td></tr>`;
         bindRows();
@@ -711,6 +719,20 @@ const Admin = (() => {
           }
         };
       });
+      document.querySelectorAll("[data-delete-seller]").forEach((button) => {
+        button.onclick = async () => {
+          if (!confirm("Delete this rejected seller? Sellers with history will be disabled and preserved for records.")) return;
+          try {
+            await withButtonLoading(button, "Deleting...", async () => {
+              const result = await request(`/api/admin/marketplace/sellers/${button.dataset.deleteSeller}`, { method: "DELETE" });
+              toast(result.action === "hard_deleted" ? "Seller deleted." : "Seller disabled and history preserved.");
+              await load();
+            });
+          } catch (error) {
+            toast(error.message, "error");
+          }
+        };
+      });
     }
 
     document.querySelector("[data-search]").addEventListener("input", () => load());
@@ -721,6 +743,7 @@ const Admin = (() => {
   async function marketplaceListings() {
     shell("marketplaceListings");
     const view = document.querySelector("[data-view]");
+    const admin = currentAdmin();
     view.innerHTML = `
       <div class="panel"><h2>Marketplace Listings</h2><div class="grid"><input class="field" data-search placeholder="Search title, seller, category"><select class="field" data-status><option value="">All statuses</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option></select></div></div>
       <div class="panel table-wrap"><table><thead><tr><th>Listing</th><th>Seller</th><th>Status</th><th>Price</th><th>Date</th><th></th></tr></thead><tbody data-listings></tbody></table></div>
@@ -738,16 +761,97 @@ const Admin = (() => {
     async function viewListing(id) {
       const detail = document.querySelector("[data-detail]");
       detail.innerHTML = `<div class="panel">${inlineLoading("Loading listing...")}</div>`;
-      const listing = await request(`/api/admin/marketplace/listings/${id}`);
-      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listing.status}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => `<img src="${image.url}" class="thumb" style="width:100%;height:auto;aspect-ratio:1;object-fit:cover">`).join("")}</div><div>${(listing.variants || []).map((variant) => `<p>${variant.label} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity}</p>`).join("")}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}</div>`;
+      const [listing, categories] = await Promise.all([
+        request(`/api/admin/marketplace/listings/${id}`),
+        admin?.role === "super_admin" ? request("/api/admin/categories") : Promise.resolve([])
+      ]);
+      const marketplaceCategories = categories.filter((category) => category.is_active && category.allow_seller_listings);
+      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listing.status}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => `<div><img src="${image.url}" class="thumb" style="width:100%;height:auto;aspect-ratio:1;object-fit:cover">${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-listing-image="${image.id}">Delete Image</button>` : ""}</div>`).join("")}</div><div>${(listing.variants || []).map((variant) => `<p>${variant.label} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity} ${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-listing-variant="${variant.id}">Delete</button>` : ""}</p>`).join("")}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
+      ${admin?.role === "super_admin" ? `<form class="panel" data-admin-listing-edit><h3>Edit Listing</h3><div class="grid"><label>Title<input class="field" name="title" required value="${listing.title || ""}"></label><label>Category<select class="field" name="category_id" required>${marketplaceCategories.map((category) => `<option value="${category.id}" ${category.id === listing.category_id ? "selected" : ""}>${category.name}</option>`).join("")}</select></label><label>Condition<select class="field" name="condition"><option value="new">New</option><option value="used">Used</option><option value="refurbished">Refurbished</option></select></label><label>Brand<input class="field" name="brand" value="${listing.brand || ""}"></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" required value="${listing.price_etb || ""}"></label><label>Stock<input class="field" name="stock_quantity" type="number" required value="${listing.stock_quantity ?? 0}"></label><label>Location<input class="field" name="location" required value="${listing.location || ""}"></label></div><label>Description<textarea class="field" name="description" required>${listing.description || ""}</textarea></label><button class="btn" type="submit">Save Listing</button></form>
+      <div class="panel"><h3>Upload Listing Images</h3><input class="field" data-admin-listing-images type="file" accept="image/*" multiple><button class="btn secondary" data-admin-upload-listing-images type="button">Upload Images</button></div>
+      <form class="panel" data-admin-variant-form><h3>Add Variant</h3><div class="grid"><input class="field" name="label" placeholder="Variant label" required><input class="field" name="sku" placeholder="SKU"><input class="field" name="price_adjustment_etb" type="number" step="0.01" value="0"><input class="field" name="stock_quantity" type="number" value="0"><label><span><input type="checkbox" name="is_active" checked> Active</span></label></div><button class="btn secondary" type="submit">Add Variant</button></form>` : ""}`;
+      document.querySelector("[data-admin-listing-edit]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        form.condition.value = form.condition.value || listing.condition || "new";
+        const button = form.querySelector("button");
+        await withButtonLoading(button, "Saving...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}`, { method: "PATCH", body: JSON.stringify(values(form)) });
+        });
+        toast("Listing updated.");
+        await loadListings();
+        await viewListing(id);
+      });
+      const editForm = document.querySelector("[data-admin-listing-edit]");
+      if (editForm) editForm.condition.value = listing.condition || "new";
+      document.querySelector("[data-admin-upload-listing-images]")?.addEventListener("click", async (event) => {
+        const input = document.querySelector("[data-admin-listing-images]");
+        if (!input.files?.length) return toast("Choose image files first.", "error");
+        const data = new FormData();
+        [...input.files].forEach((file) => data.append("images", file));
+        await withButtonLoading(event.currentTarget, "Uploading...", async () => {
+          const res = await fetch(`/api/admin/marketplace/listings/${id}/images`, { method: "POST", body: data, headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+          if (!res.ok) throw new Error((await res.json()).message || "Upload failed.");
+        });
+        toast("Images uploaded.");
+        await viewListing(id);
+      });
+      document.querySelector("[data-admin-variant-form]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const body = values(form);
+        body.is_active = form.elements.is_active.checked;
+        await withButtonLoading(form.querySelector("button"), "Saving...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}/variants`, { method: "POST", body: JSON.stringify(body) });
+        });
+        toast("Variant added.");
+        await viewListing(id);
+      });
+      document.querySelectorAll("[data-delete-listing-image]").forEach((button) => button.onclick = async () => {
+        if (!confirm("Delete this listing image?")) return;
+        await withButtonLoading(button, "Deleting...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}/images/${button.dataset.deleteListingImage}`, { method: "DELETE" });
+        });
+        toast("Image deleted.");
+        await viewListing(id);
+      });
+      document.querySelectorAll("[data-delete-listing-variant]").forEach((button) => button.onclick = async () => {
+        if (!confirm("Delete this variant?")) return;
+        await withButtonLoading(button, "Deleting...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}/variants/${button.dataset.deleteListingVariant}`, { method: "DELETE" });
+        });
+        toast("Variant deleted.");
+        await viewListing(id);
+      });
       document.querySelector("[data-approve]")?.addEventListener("click", async () => { await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "approved_for_payment" }) }); toast("Listing approved for payment."); await loadListings(); await viewListing(id); });
       document.querySelector("[data-reject]")?.addEventListener("click", async () => { const reason = prompt("Rejection reason:"); if (!reason) return; await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "rejected", rejection_reason: reason }) }); toast("Listing rejected."); await loadListings(); await viewListing(id); });
+      document.querySelector("[data-super-status-save]")?.addEventListener("click", async (event) => {
+        const status = document.querySelector("[data-super-status]").value;
+        if (!status) return toast("Choose a status first.", "error");
+        const rejection_reason = status === "rejected" ? prompt("Rejection reason:") || "Rejected by Super Admin" : "";
+        await withButtonLoading(event.currentTarget, "Updating...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status, rejection_reason }) });
+        });
+        toast("Listing status updated.");
+        await loadListings();
+        await viewListing(id);
+      });
+      document.querySelector("[data-delete-listing]")?.addEventListener("click", async (event) => {
+        if (!confirm("Delete this marketplace listing? It will be hidden while preserving history.")) return;
+        await withButtonLoading(event.currentTarget, "Deleting...", async () => {
+          await request(`/api/admin/marketplace/listings/${id}`, { method: "DELETE" });
+        });
+        toast("Listing deleted.");
+        detail.innerHTML = "";
+        await loadListings();
+      });
     }
     async function loadRequests() {
       const [requests, categories] = await Promise.all([request("/api/admin/marketplace/category-requests"), request("/api/admin/categories")]);
-      document.querySelector("[data-category-requests]").innerHTML = requests.map((row) => `<div class="panel"><strong>${row.requested_name}</strong> <span class="status-pill">${row.status}</span><p>${row.description || ""}</p><p class="muted">${row.seller_name || ""}</p>${row.status === "pending" ? `<select class="field" data-category-for="${row.id}">${categories.map((category) => `<option value="${category.id}">${category.name}</option>`).join("")}</select><div class="actions"><button class="btn" data-approve-request="${row.id}">Approve</button><button class="btn danger" data-reject-request="${row.id}">Reject</button></div>` : `<p class="muted">${row.admin_note || ""}</p>`}</div>`).join("") || "No category requests.";
+      document.querySelector("[data-category-requests]").innerHTML = requests.map((row) => `<div class="panel"><strong>${row.requested_name}</strong> <span class="status-pill">${row.status}</span><p>${row.description || ""}</p><p class="muted">${row.seller_name || ""}</p>${row.status === "pending" ? `<select class="field" data-category-for="${row.id}">${categories.map((category) => `<option value="${category.id}">${category.name}</option>`).join("")}</select><div class="actions"><button class="btn" data-approve-request="${row.id}">Approve</button><button class="btn danger" data-reject-request="${row.id}">Reject</button>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-request="${row.id}">Delete</button>` : ""}</div>` : `<p class="muted">${row.admin_note || ""}</p>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-request="${row.id}">Delete</button>` : ""}`}</div>`).join("") || "No category requests.";
       document.querySelectorAll("[data-approve-request]").forEach((button) => button.onclick = async () => { const categoryId = document.querySelector(`[data-category-for="${button.dataset.approveRequest}"]`).value; await request(`/api/admin/marketplace/category-requests/${button.dataset.approveRequest}`, { method: "PATCH", body: JSON.stringify({ status: "approved", category_id: categoryId, admin_note: "Approved" }) }); toast("Category request approved."); await loadRequests(); });
       document.querySelectorAll("[data-reject-request]").forEach((button) => button.onclick = async () => { const note = prompt("Admin note:") || ""; await request(`/api/admin/marketplace/category-requests/${button.dataset.rejectRequest}`, { method: "PATCH", body: JSON.stringify({ status: "rejected", admin_note: note }) }); toast("Category request rejected."); await loadRequests(); });
+      document.querySelectorAll("[data-delete-request]").forEach((button) => button.onclick = async () => { if (!confirm("Delete this category request?")) return; await request(`/api/admin/marketplace/category-requests/${button.dataset.deleteRequest}`, { method: "DELETE" }); toast("Category request deleted."); await loadRequests(); });
     }
     document.querySelector("[data-search]").addEventListener("input", loadListings);
     document.querySelector("[data-status]").addEventListener("change", loadListings);

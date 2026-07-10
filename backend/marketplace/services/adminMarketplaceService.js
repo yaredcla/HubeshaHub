@@ -1,6 +1,7 @@
 const listingRepository = require("../repositories/listingRepository");
 const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
+const { cloudinary } = require("../../config/cloudinary");
 
 const sellerStatuses = new Set(["pending", "active", "suspended", "rejected"]);
 
@@ -62,6 +63,73 @@ async function updateSellerStatusForAdmin({ sellerId, sellerStatus, adminNote, a
   return seller;
 }
 
+async function deleteSellerForSuperAdmin({ sellerId, admin }) {
+  if (admin.role !== "super_admin") {
+    const error = new Error("Super Admin access is required to delete sellers.");
+    error.status = 403;
+    throw error;
+  }
+  const existing = await sellerRepository.getAdminSeller(sellerId);
+  if (!existing) {
+    const error = new Error("Seller not found.");
+    error.status = 404;
+    throw error;
+  }
+  if (existing.seller_status !== "rejected") {
+    const error = new Error("Only rejected sellers can be deleted.");
+    error.status = 409;
+    throw error;
+  }
+
+  const history = await sellerRepository.countSellerHistory(sellerId);
+  const hasHistory = ["listing_count", "payment_count", "batch_payment_count", "order_count", "request_count", "audit_count"].some((key) => Number(history[key]) > 0);
+  let seller;
+  let action = "soft_deleted";
+  if (hasHistory) {
+    seller = await sellerRepository.softDeleteSeller({ sellerId, adminId: admin.id, note: "Rejected seller deleted by Super Admin; history preserved." });
+  } else {
+    if (existing.profile_image_public_id) {
+      await cloudinary.uploader.destroy(existing.profile_image_public_id).catch(() => {});
+    }
+    await sellerRepository.hardDeleteSeller(sellerId);
+    seller = existing;
+    action = "hard_deleted";
+  }
+
+  await auditService.recordAuditLog({
+    actorType: "super_admin",
+    actorId: admin.id,
+    action: "marketplace_seller_deleted",
+    entityType: "marketplace_seller",
+    entityId: sellerId,
+    metadata: { deletion_mode: action, history }
+  });
+  return { seller, action };
+}
+
+async function deleteListingForSuperAdmin({ listingId, admin }) {
+  if (admin.role !== "super_admin") {
+    const error = new Error("Super Admin access is required to delete listings.");
+    error.status = 403;
+    throw error;
+  }
+  const listing = await listingRepository.softDeleteAdminListing({ id: listingId, adminId: admin.id, note: "Listing deleted by Super Admin." });
+  if (!listing) {
+    const error = new Error("Listing not found.");
+    error.status = 404;
+    throw error;
+  }
+  await auditService.recordAuditLog({
+    actorType: "super_admin",
+    actorId: admin.id,
+    action: "marketplace_listing_deleted",
+    entityType: "marketplace_listing",
+    entityId: listingId,
+    metadata: { previous_status: listing.status }
+  });
+  return listing;
+}
+
 async function getListingsForAdmin(filters) {
   return listingRepository.listAdminListings(filters);
 }
@@ -78,7 +146,9 @@ module.exports = {
   getSellersForAdmin,
   getSellerForAdmin,
   updateSellerStatusForAdmin,
+  deleteSellerForSuperAdmin,
   getListingsForAdmin,
+  deleteListingForSuperAdmin,
   getCategoryRequestsForAdmin,
   getFeePlansForAdmin
 };

@@ -57,4 +57,27 @@ async function decideRequest({ id, status, adminNote, adminId, categoryId, actor
   return request;
 }
 
-module.exports = { categoryRequestContract, listSellerRequests, createSellerRequest, decideRequest };
+async function deleteRequest({ id, admin }) {
+  if (admin.role !== "super_admin") {
+    const error = new Error("Super Admin access is required to delete category requests.");
+    error.status = 403;
+    throw error;
+  }
+  const request = await categoryRepository.deleteCategoryRequest(id);
+  if (!request) {
+    const error = new Error("Category request not found.");
+    error.status = 404;
+    throw error;
+  }
+  await auditService.recordAuditLog({
+    actorType: "super_admin",
+    actorId: admin.id,
+    action: "category_request_deleted",
+    entityType: "marketplace_category_request",
+    entityId: id,
+    metadata: { requested_name: request.requested_name, status: request.status }
+  });
+  return request;
+}
+
+module.exports = { categoryRequestContract, listSellerRequests, createSellerRequest, decideRequest, deleteRequest };

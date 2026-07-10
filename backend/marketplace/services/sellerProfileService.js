@@ -1,6 +1,7 @@
 const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
 const { validateSellerProfile } = require("../validators/sellerProfile");
+const { cloudinary, assertCloudinaryReady } = require("../../config/cloudinary");
 
 async function getProfile(sellerId) {
   return sellerRepository.findSellerById(sellerId);
@@ -27,4 +28,52 @@ async function updateProfile(sellerId, body) {
   return seller;
 }
 
-module.exports = { getProfile, updateProfile };
+async function uploadProfileImage(sellerId, file) {
+  if (!file) throw Object.assign(new Error("Profile image is required."), { status: 400 });
+  assertCloudinaryReady();
+  const before = await sellerRepository.findSellerById(sellerId);
+  if (!before) throw Object.assign(new Error("Seller not found."), { status: 404 });
+
+  const uploaded = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "habesha-hub/marketplace/sellers", resource_type: "image" },
+      (error, result) => error ? reject(error) : resolve(result)
+    );
+    stream.end(file.buffer);
+  });
+
+  if (before.profile_image_public_id) {
+    await cloudinary.uploader.destroy(before.profile_image_public_id).catch(() => {});
+  }
+
+  const seller = await sellerRepository.updateSellerProfileImage(sellerId, uploaded.secure_url, uploaded.public_id);
+  await auditService.recordAuditLog({
+    actorType: "seller",
+    actorId: sellerId,
+    action: "profile_image_uploaded",
+    entityType: "marketplace_seller",
+    entityId: sellerId,
+    metadata: { public_id: uploaded.public_id }
+  });
+  return seller;
+}
+
+async function deleteProfileImage(sellerId) {
+  const before = await sellerRepository.findSellerById(sellerId);
+  if (!before) throw Object.assign(new Error("Seller not found."), { status: 404 });
+  if (before.profile_image_public_id) {
+    await cloudinary.uploader.destroy(before.profile_image_public_id).catch(() => {});
+  }
+  const seller = await sellerRepository.deleteSellerProfileImage(sellerId);
+  await auditService.recordAuditLog({
+    actorType: "seller",
+    actorId: sellerId,
+    action: "profile_image_deleted",
+    entityType: "marketplace_seller",
+    entityId: sellerId,
+    metadata: {}
+  });
+  return seller;
+}
+
+module.exports = { getProfile, updateProfile, uploadProfileImage, deleteProfileImage };

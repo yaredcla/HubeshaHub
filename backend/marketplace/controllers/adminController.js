@@ -42,6 +42,14 @@ async function updateSellerStatus(req, res, next) {
   }
 }
 
+async function deleteSeller(req, res, next) {
+  try {
+    res.json(await adminMarketplaceService.deleteSellerForSuperAdmin({ sellerId: req.params.id, admin: req.admin }));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listListings(req, res, next) {
   try {
     res.json(await adminMarketplaceService.getListingsForAdmin(req.query));
@@ -73,6 +81,65 @@ async function updateListingStatus(req, res, next) {
   }
 }
 
+async function updateListing(req, res, next) {
+  try {
+    res.json(await moderationService.updateListingAsSuperAdmin({ id: req.params.id, body: req.body, admin: req.admin }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function uploadListingImages(req, res, next) {
+  try {
+    res.status(201).json(await moderationService.uploadListingImagesAsSuperAdmin({ id: req.params.id, files: req.files || [], admin: req.admin }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteListingImage(req, res, next) {
+  try {
+    await moderationService.deleteListingImageAsSuperAdmin({ listingId: req.params.id, imageId: req.params.imageId, admin: req.admin });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createListingVariant(req, res, next) {
+  try {
+    res.status(201).json(await moderationService.createVariantAsSuperAdmin({ listingId: req.params.id, body: req.body, admin: req.admin }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateListingVariant(req, res, next) {
+  try {
+    res.json(await moderationService.updateVariantAsSuperAdmin({ listingId: req.params.id, variantId: req.params.variantId, body: req.body, admin: req.admin }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteListingVariant(req, res, next) {
+  try {
+    await moderationService.deleteVariantAsSuperAdmin({ listingId: req.params.id, variantId: req.params.variantId, admin: req.admin });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteListing(req, res, next) {
+  try {
+    const listing = await adminMarketplaceService.deleteListingForSuperAdmin({ listingId: req.params.id, admin: req.admin });
+    return res.json(listing);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listCategoryRequests(req, res, next) {
   try {
     res.json(await adminMarketplaceService.getCategoryRequestsForAdmin());
@@ -91,6 +158,15 @@ async function updateCategoryRequest(req, res, next) {
       adminId: req.admin.id,
       actorType: req.admin.role === "super_admin" ? "super_admin" : "admin"
     }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteCategoryRequest(req, res, next) {
+  try {
+    await categoryRequestService.deleteRequest({ id: req.params.id, admin: req.admin });
+    return res.status(204).end();
   } catch (error) {
     next(error);
   }
@@ -156,4 +232,4 @@ async function deleteOrder(req, res, next) {
   } catch (error) { next(error); }
 }
 
-module.exports = { notEnabled, listSellers, getSeller, updateSellerStatus, listListings, getListing, updateListingStatus, listCategoryRequests, updateCategoryRequest, listFeePlans, createFeePlan, updateFeePlan, deleteFeePlan, listPayments, getPayment, verifyPayment, listOrders, getOrder, deleteOrder };
+module.exports = { notEnabled, listSellers, getSeller, updateSellerStatus, deleteSeller, listListings, getListing, updateListingStatus, updateListing, uploadListingImages, deleteListingImage, createListingVariant, updateListingVariant, deleteListingVariant, deleteListing, listCategoryRequests, updateCategoryRequest, deleteCategoryRequest, listFeePlans, createFeePlan, updateFeePlan, deleteFeePlan, listPayments, getPayment, verifyPayment, listOrders, getOrder, deleteOrder };

@@ -75,6 +75,19 @@ Chapa endpoints used by the backend:
 
 The frontend never receives Chapa secrets and cannot publish listings. Listings are published only after backend verification confirms a successful ETB payment for the trusted internal amount, seller, listing, and fee plan.
 
+For Render production on `https://hubeshahub.onrender.com`, configure:
+
+```env
+CHAPA_SECRET_KEY=<Chapa Test Secret Key or Live Secret Key>
+CHAPA_WEBHOOK_SECRET=<Chapa webhook/encryption secret used for webhook signature verification>
+MARKETPLACE_PAYMENT_CALLBACK_URL=https://hubeshahub.onrender.com/api/marketplace/payments/webhooks/chapa
+MARKETPLACE_PAYMENT_RETURN_URL=https://hubeshahub.onrender.com/sell/payment-success.html
+MARKETPLACE_PAYMENT_CANCEL_URL=https://hubeshahub.onrender.com/sell/payment-failed.html
+APP_BASE_URL=https://hubeshahub.onrender.com
+```
+
+The Chapa public key is not used by this backend redirect checkout flow and must not be placed in frontend code unless a future client-side payment flow is added.
+
 Run listing expiry manually or from a Render Cron Job:
 
 ```powershell

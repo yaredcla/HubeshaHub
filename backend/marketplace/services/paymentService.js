@@ -15,44 +15,90 @@ function listingPaymentContract() {
 }
 
 async function initializeListingPayment(sellerId, listingId, feePlanId) {
-  const [seller, listing, feePlan] = await Promise.all([
-    sellerRepository.findSellerById(sellerId),
-    listingRepository.getSellerListing(sellerId, listingId),
-    paymentRepository.getFeePlan(feePlanId, true)
-  ]);
-  if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
-  if (listing.status !== "approved_for_payment" && listing.status !== "expired") {
-    throw Object.assign(new Error("Listing is not eligible for payment."), { status: 409 });
-  }
-  if (!feePlan) throw Object.assign(new Error("Selected fee plan is not active."), { status: 400 });
-  if (listing.status !== "expired" && await paymentRepository.hasSuccessfulPaymentForListing(listingId)) {
-    throw Object.assign(new Error("This listing already has a successful payment."), { status: 409 });
-  }
-  const reference = chapaService.txRef();
-  const payment = await paymentRepository.createPendingPayment({
-    sellerId,
-    listingId,
-    feePlanId,
-    amountEtb: feePlan.price_etb,
-    reference,
-    paymentType: listing.status === "expired" ? "renewal" : "initial"
-  });
-  const chapa = await chapaService.initializeTransaction({ payment, seller, listing, feePlan });
-  const checkoutUrl = chapa.data?.checkout_url || chapa.data?.checkoutUrl || chapa.checkout_url || "";
-  if (!checkoutUrl) throw Object.assign(new Error("Chapa did not return a checkout URL."), { status: 502 });
-  await paymentRepository.updateCheckoutUrl(payment.id, checkoutUrl, chapa);
-  await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "chapa_payment_initialized", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: listingId, fee_plan_id: feePlanId } });
-  return { checkout_url: checkoutUrl, transaction_reference: reference, payment_status: "pending" };
+  return initializeListingBatchPayment(sellerId, [listingId], feePlanId);
 }
 
-function assertVerified(payment, verification) {
+async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
+  const [seller, listing, feePlan] = await Promise.all([
+    sellerRepository.findSellerById(sellerId),
+    listingRepository.getSellerListing(sellerId, listingIds?.[0]),
+    paymentRepository.getFeePlan(feePlanId, true)
+  ]);
+  if (!seller) throw Object.assign(new Error("Seller not found."), { status: 404 });
+  if (!feePlan) throw Object.assign(new Error("Selected fee plan is not active."), { status: 400 });
+  if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
+  const reference = chapaService.txRef();
+  const batch = await paymentRepository.createPendingBatchPayment({
+    sellerId,
+    listingIds,
+    feePlan,
+    reference
+  });
+  const chapa = await chapaService.initializeTransaction({
+    payment: {
+      ...batch,
+      amount_etb: batch.total_amount_etb,
+      description: `${batch.listing_count} listing${batch.listing_count === 1 ? "" : "s"}`,
+      batch_id: batch.id
+    },
+    seller,
+    listing: batch.listings?.[0] || listing,
+    feePlan
+  });
+  const checkoutUrl = chapa.data?.checkout_url || chapa.data?.checkoutUrl || chapa.checkout_url || "";
+  if (!checkoutUrl) throw Object.assign(new Error("Chapa did not return a checkout URL."), { status: 502 });
+  await paymentRepository.updateBatchCheckoutUrl(batch.id, checkoutUrl, chapa);
+  await auditService.recordAuditLog({
+    actorType: "seller",
+    actorId: sellerId,
+    action: "chapa_batch_payment_initialized",
+    entityType: "marketplace_listing_payment_batch",
+    entityId: batch.id,
+    metadata: { listing_ids: listingIds, fee_plan_id: feePlanId, listing_count: batch.listing_count }
+  });
+  return { checkout_url: checkoutUrl, transaction_reference: reference, payment_status: "pending", listing_count: batch.listing_count, total_amount_etb: batch.total_amount_etb };
+}
+
+function assertVerified(payment, verification, amountField = "amount_etb") {
   if (!verification.ok) throw Object.assign(new Error("Payment is not successful yet."), { status: 409, verification });
   if (verification.reference !== payment.transaction_reference) throw Object.assign(new Error("Transaction reference mismatch."), { status: 409, verification });
-  if (Number(verification.amount).toFixed(2) !== Number(payment.amount_etb).toFixed(2)) throw Object.assign(new Error("Payment amount mismatch."), { status: 409, verification });
+  if (Number(verification.amount).toFixed(2) !== Number(payment[amountField]).toFixed(2)) throw Object.assign(new Error("Payment amount mismatch."), { status: 409, verification });
   if (verification.currency !== "ETB") throw Object.assign(new Error("Payment currency mismatch."), { status: 409, verification });
 }
 
 async function verifyPayment(reference, sellerId = null) {
+  const batch = await paymentRepository.findBatchByReference(reference);
+  if (batch) {
+    if (sellerId && batch.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
+    if (batch.payment_status === "successful" && batch.publication_processed_at) {
+      return { payment_status: "successful", listing_status: "published", transaction_reference: reference, already_processed: true, listing_count: batch.listing_count };
+    }
+    const verification = await chapaService.verifyTransaction(reference);
+    try {
+      assertVerified(batch, verification, "total_amount_etb");
+    } catch (error) {
+      await paymentRepository.markBatchFailed(reference, { ...verification, failureReason: error.message }, verification.providerStatus === "cancelled" ? "cancelled" : "failed");
+      throw error;
+    }
+    const result = await paymentRepository.processSuccessfulBatchPayment(reference, verification);
+    await auditService.recordAuditLog({
+      actorType: "system",
+      actorId: null,
+      action: result.alreadyProcessed ? "batch_payment_verification_rechecked" : "batch_listings_published_after_verified_payment",
+      entityType: "marketplace_listing_payment_batch",
+      entityId: batch.id,
+      metadata: { transaction_reference: reference, listing_count: batch.listing_count }
+    });
+    return {
+      payment_status: "successful",
+      listing_status: "published",
+      transaction_reference: reference,
+      published: Boolean(result.published),
+      already_processed: Boolean(result.alreadyProcessed),
+      listing_count: batch.listing_count
+    };
+  }
+
   const payment = await paymentRepository.findPaymentByReference(reference);
   if (!payment) throw Object.assign(new Error("Payment not found."), { status: 404 });
   if (sellerId && payment.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
@@ -72,6 +118,19 @@ async function verifyPayment(reference, sellerId = null) {
 }
 
 async function paymentStatus(reference, sellerId) {
+  const batch = await paymentRepository.findBatchByReference(reference);
+  if (batch) {
+    if (batch.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
+    if (batch.payment_status === "pending") {
+      try {
+        return await verifyPayment(reference, sellerId);
+      } catch {
+        return { payment_status: "pending", listing_status: "approved_for_payment", transaction_reference: reference, listing_count: batch.listing_count };
+      }
+    }
+    return { payment_status: batch.payment_status, listing_status: batch.payment_status === "successful" ? "published" : "", transaction_reference: reference, failure_reason: batch.failure_reason || "", listing_count: batch.listing_count };
+  }
+
   const payment = await paymentRepository.findPaymentByReference(reference);
   if (!payment || payment.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
   if (payment.payment_status === "pending") {
@@ -93,11 +152,11 @@ async function listAdminPayments(query) {
 }
 
 async function getAdminPayment(id) {
-  return paymentRepository.getAdminPayment(id);
+  return await paymentRepository.getAdminPayment(id) || await paymentRepository.getAdminBatchPayment(id);
 }
 
 async function verifyAdminPayment(id) {
-  const payment = await paymentRepository.getAdminPayment(id);
+  const payment = await getAdminPayment(id);
   if (!payment) throw Object.assign(new Error("Payment not found."), { status: 404 });
   return verifyPayment(payment.transaction_reference);
 }
@@ -132,6 +191,7 @@ async function processWebhook(rawBody, headers) {
 module.exports = {
   listingPaymentContract,
   initializeListingPayment,
+  initializeListingBatchPayment,
   verifyPayment,
   paymentStatus,
   listSellerPayments,

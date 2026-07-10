@@ -13,7 +13,7 @@ const SellerPortal = (() => {
       try { message = (await res.json()).message || message; } catch {}
       throw new Error(message);
     }
-    return res.json();
+    return res.status === 204 ? null : res.json();
   }
 
   function toast(message, type = "success") {
@@ -219,7 +219,19 @@ const SellerPortal = (() => {
       try { await request(`/api/marketplace/seller/listings/${id}/submit-review`, { method: "POST", body: "{}" }); toast("Submitted for review."); location.href = "listings.html"; } catch (error) { toast(error.message, "error"); }
     });
     document.querySelectorAll("[data-delete-image]").forEach((button) => button.addEventListener("click", async () => {
-      await request(`/api/marketplace/seller/listings/${id}/images/${button.dataset.deleteImage}`, { method: "DELETE" }); location.reload();
+      if (!confirm("Remove this listing image?")) return;
+      const original = button.textContent;
+      button.disabled = true;
+      button.textContent = "Deleting...";
+      try {
+        await request(`/api/marketplace/seller/listings/${id}/images/${button.dataset.deleteImage}`, { method: "DELETE" });
+        toast("Image removed.");
+        button.closest("div")?.remove();
+      } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+        button.textContent = original;
+      }
     }));
     document.querySelector("[data-variant-form]")?.addEventListener("submit", async (event) => {
       event.preventDefault(); await request(`/api/marketplace/seller/listings/${id}/variants`, { method: "POST", body: JSON.stringify(values(event.currentTarget)) }); location.reload();
@@ -248,15 +260,36 @@ const SellerPortal = (() => {
     const seller = await requireSeller();
     if (!seller) return;
     const id = new URLSearchParams(location.search).get("id");
-    const [listing, plans] = await Promise.all([
-      request(`/api/marketplace/seller/listings/${id}`),
+    const [listingsResult, plans] = await Promise.all([
+      request(`/api/marketplace/seller/listings?page=1&limit=100&status=approved_for_payment`),
       request("/api/marketplace/seller/fee-plans")
     ]);
-    shell("payments", seller, `<div class="panel"><h2>Pay Listing Fee</h2><p><strong>${esc(listing.title)}</strong></p><p class="status">${esc(listing.status)}</p></div><div class="grid">${plans.map((plan) => `<article class="panel"><h3>${esc(plan.name)}</h3><p>${esc(plan.description || "")}</p><p><strong>${Number(plan.price_etb).toLocaleString()} ETB</strong></p><p>${plan.duration_days} days ${plan.is_featured_plan ? " | Featured" : ""}</p><button class="btn" data-pay="${plan.id}">Pay with Chapa</button></article>`).join("") || `<div class="panel">No active fee plans are available.</div>`}</div>`);
+    const listings = listingsResult.items || [];
+    shell("payments", seller, `
+      <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Select one or more approved listings, choose a plan, then verify payment after returning from Chapa.</p></div>
+      <div class="panel">
+        <h3>Approved Listings</h3>
+        ${listings.map((listing) => `<label class="seller-check-row"><input type="checkbox" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB</span></span></label>`).join("") || `<p class="muted">No approved listings are ready for payment.</p>`}
+      </div>
+      <div class="grid">${plans.map((plan) => `<article class="panel"><h3>${esc(plan.name)}</h3><p>${esc(plan.description || "")}</p><p><strong>${Number(plan.price_etb).toLocaleString()} ETB per listing</strong></p><p>${plan.duration_days} days ${plan.is_featured_plan ? " | Featured" : ""}</p><p class="muted" data-total-for="${plan.id}"></p><button class="btn" data-pay="${plan.id}">Pay with Chapa</button></article>`).join("") || `<div class="panel">No active fee plans are available.</div>`}</div>`);
+    function selectedIds() {
+      return [...document.querySelectorAll("[data-pay-listing]:checked")].map((input) => input.value);
+    }
+    function updateTotals() {
+      const count = selectedIds().length;
+      plans.forEach((plan) => {
+        const node = document.querySelector(`[data-total-for="${plan.id}"]`);
+        if (node) node.textContent = count ? `Selected: ${count} | Total: ${(Number(plan.price_etb) * count).toLocaleString()} ETB` : "Select listings to calculate total.";
+      });
+    }
+    document.querySelectorAll("[data-pay-listing]").forEach((input) => input.addEventListener("change", updateTotals));
+    updateTotals();
     document.querySelectorAll("[data-pay]").forEach((button) => button.addEventListener("click", async () => {
+      const listingIds = selectedIds();
+      if (!listingIds.length) return toast("Select at least one approved listing.", "error");
       button.disabled = true; button.textContent = "Opening Chapa...";
       try {
-        const result = await request(`/api/marketplace/seller/listings/${id}/payments/initialize`, { method: "POST", body: JSON.stringify({ fee_plan_id: button.dataset.pay }) });
+        const result = await request("/api/marketplace/seller/payments/batches/initialize", { method: "POST", body: JSON.stringify({ fee_plan_id: button.dataset.pay, listing_ids: listingIds }) });
         location.href = result.checkout_url;
       } catch (error) {
         toast(error.message, "error"); button.disabled = false; button.textContent = "Pay with Chapa";
@@ -362,12 +395,19 @@ const SellerPortal = (() => {
     shell("payments", seller, `<div class="panel"><h2>Verifying payment...</h2><p data-result>Checking Chapa payment status.</p><button class="btn secondary" data-retry>Retry Verification</button></div>`);
     async function verify() {
       const resultNode = document.querySelector("[data-result]");
+      const button = document.querySelector("[data-retry]");
+      button.disabled = true;
+      button.textContent = "Verifying...";
       try {
-        const result = await request(`/api/marketplace/seller/payments/${encodeURIComponent(reference)}/status`);
-        if (result.payment_status === "successful") resultNode.textContent = "Payment successful - listing published.";
+        const result = await request(`/api/marketplace/seller/payments/${encodeURIComponent(reference)}/verify`, { method: "POST", body: "{}" });
+        if (result.payment_status === "successful") resultNode.textContent = `Payment successful - ${result.listing_count || 1} listing(s) published.`;
         else if (result.payment_status === "pending") resultNode.textContent = "Payment pending - check again later.";
         else resultNode.textContent = `Payment ${result.payment_status}. ${result.failure_reason || ""}`;
       } catch (error) { resultNode.textContent = `Payment verification unavailable: ${error.message}`; }
+      finally {
+        button.disabled = false;
+        button.textContent = "Retry Verification";
+      }
     }
     document.querySelector("[data-retry]").addEventListener("click", verify);
     await verify();
@@ -377,6 +417,15 @@ const SellerPortal = (() => {
     const seller = await requireSeller();
     if (!seller) return;
     shell("profile", seller, `
+      <div class="panel">
+        <h2>Profile Photo</h2>
+        ${seller.profile_image_url ? `<img src="${esc(seller.profile_image_url)}" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:999px;margin-bottom:12px">` : `<p class="muted">No profile photo uploaded.</p>`}
+        <input class="field" data-profile-image type="file" accept="image/*">
+        <div class="actions" style="margin-top:12px">
+          <button class="btn secondary" data-upload-profile-image type="button">${seller.profile_image_url ? "Replace photo" : "Upload photo"}</button>
+          ${seller.profile_image_url ? `<button class="btn danger" data-delete-profile-image type="button">Delete photo</button>` : ""}
+        </div>
+      </div>
       <form class="panel" data-profile>
         <h2>Profile</h2>
         <div class="grid">
@@ -398,6 +447,41 @@ const SellerPortal = (() => {
         toast("Profile updated.");
       } catch (error) {
         toast(error.message, "error");
+      }
+    });
+    document.querySelector("[data-upload-profile-image]")?.addEventListener("click", async (event) => {
+      const input = document.querySelector("[data-profile-image]");
+      if (!input.files?.[0]) return toast("Choose a profile image first.", "error");
+      const button = event.currentTarget;
+      const original = button.textContent;
+      button.disabled = true;
+      button.textContent = "Uploading...";
+      try {
+        const formData = new FormData();
+        formData.append("image", input.files[0]);
+        const res = await fetch("/api/marketplace/seller/profile/image", { method: "POST", body: formData, credentials: "include" });
+        if (!res.ok) throw new Error((await res.json()).message || "Upload failed.");
+        toast("Profile photo saved.");
+        location.reload();
+      } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+        button.textContent = original;
+      }
+    });
+    document.querySelector("[data-delete-profile-image]")?.addEventListener("click", async (event) => {
+      if (!confirm("Delete your profile photo?")) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = "Deleting...";
+      try {
+        await request("/api/marketplace/seller/profile/image", { method: "DELETE" });
+        toast("Profile photo deleted.");
+        location.reload();
+      } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+        button.textContent = "Delete photo";
       }
     });
   }

@@ -3,5 +3,6 @@ module.exports = [
   require("./20260710_002_marketplace_seller_auth"),
   require("./20260710_003_marketplace_listing_moderation"),
   require("./20260710_004_marketplace_chapa_publication"),
-  require("./20260710_005_marketplace_mixed_checkout")
+  require("./20260710_005_marketplace_mixed_checkout"),
+  require("./20260710_006_marketplace_completion")
 ];

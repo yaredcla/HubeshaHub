@@ -27,6 +27,22 @@ async function updateProfile(req, res, next) {
   }
 }
 
+async function uploadProfileImage(req, res, next) {
+  try {
+    res.json(await sellerProfileService.uploadProfileImage(req.seller.id, req.file));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteProfileImage(req, res, next) {
+  try {
+    res.json(await sellerProfileService.deleteProfileImage(req.seller.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function dashboardSummary(req, res, next) {
   try {
     res.json(await orderService.getDashboardSummary(req.seller.id));
@@ -207,6 +223,8 @@ module.exports = {
   notEnabled,
   getProfile,
   updateProfile,
+  uploadProfileImage,
+  deleteProfileImage,
   dashboardSummary,
   categories,
   listListings,

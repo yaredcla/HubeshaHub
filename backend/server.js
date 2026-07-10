@@ -18,6 +18,7 @@ const uploadRoutes = require("./routes/uploads");
 const marketplaceRoutes = require("./marketplace");
 const checkoutRoutes = require("./checkout/routes");
 const { sellerAuthStack } = require("./marketplace/auth/sellerSession");
+const chapaService = require("./marketplace/payments/chapaService");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -104,10 +105,18 @@ async function start() {
   await initializeDatabase();
   await runMigrations();
   app.listen(PORT, () => {
+    const chapaConfig = chapaService.configStatus();
     console.log("Express started");
     console.log(`Server running on port ${PORT}`);
     console.log(`Server running at http://localhost:${PORT}`);
     console.log(`API base URL: ${API_BASE_URL}`);
+    console.log(`Chapa secret configured: ${chapaConfig.secretConfigured ? "yes" : "no"}`);
+    console.log(`Chapa webhook secret configured: ${chapaConfig.webhookSecretConfigured ? "yes" : "no"}`);
+    console.log(`Marketplace payment callback URL: ${chapaConfig.callbackUrl}`);
+    console.log(`Marketplace payment return URL: ${chapaConfig.returnUrl}`);
+    console.log(`Marketplace payment cancel URL: ${chapaConfig.cancelUrl}`);
+    if (!chapaConfig.secretConfigured) console.warn("CHAPA_SECRET_KEY is missing; marketplace Chapa checkout will be disabled until configured.");
+    if (!chapaConfig.webhookSecretConfigured) console.warn("CHAPA_WEBHOOK_SECRET is missing; Chapa webhooks will be rejected until configured.");
   });
 }
 

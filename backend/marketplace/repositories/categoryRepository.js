@@ -4,11 +4,16 @@ async function listPublicMarketplaceCategories() {
   const { rows } = await query(`
     SELECT c.id, c.name, c.slug, c.description, c.image_url,
       c.allow_seller_listings, c.is_active, c.sort_order,
-      COUNT(l.id)::int AS listing_count
+      COUNT(s.id)::int AS listing_count
     FROM categories c
     LEFT JOIN marketplace_listings l
       ON l.category_id = c.id
       AND l.status = 'published'
+      AND l.deleted_at IS NULL
+    LEFT JOIN marketplace_sellers s
+      ON s.id = l.seller_id
+      AND s.deleted_at IS NULL
+      AND s.seller_status = 'active'
     WHERE c.is_active = TRUE
       AND c.allow_seller_listings = TRUE
     GROUP BY c.id
@@ -19,6 +24,10 @@ async function listPublicMarketplaceCategories() {
 
 async function listSellerCategories() {
   return listPublicMarketplaceCategories();
+}
+
+function normalizeCategoryName(name) {
+  return String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ");
 }
 
 async function findEnabledMarketplaceCategory(id) {
@@ -42,11 +51,13 @@ async function listSellerCategoryRequests(sellerId) {
 }
 
 async function createCategoryRequest(sellerId, data) {
+  const normalized = normalizeCategoryName(data.requested_name);
   const duplicate = await query(
     `SELECT id FROM marketplace_category_requests
-     WHERE seller_id = $1 AND status = 'pending' AND LOWER(requested_name) = LOWER($2)
+     WHERE seller_id = $1 AND status = 'pending'
+       AND regexp_replace(lower(requested_name), '[^a-z0-9]+', ' ', 'g') = $2
      LIMIT 1`,
-    [sellerId, data.requested_name]
+    [sellerId, normalized]
   );
   if (duplicate.rows[0]) {
     const error = new Error("You already have a pending request for this category.");
@@ -59,6 +70,11 @@ async function createCategoryRequest(sellerId, data) {
      RETURNING *`,
     [sellerId, data.requested_name, data.description]
   );
+  return rows[0];
+}
+
+async function deleteCategoryRequest(id) {
+  const { rows } = await query("DELETE FROM marketplace_category_requests WHERE id = $1 RETURNING *", [id]);
   return rows[0];
 }
 
@@ -95,5 +111,6 @@ module.exports = {
   listSellerCategoryRequests,
   createCategoryRequest,
   decideCategoryRequest,
+  deleteCategoryRequest,
   enableCategoryForMarketplace
 };

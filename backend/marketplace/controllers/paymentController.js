@@ -9,6 +9,10 @@ async function initialize(req, res, next) {
   try { res.status(201).json(await paymentService.initializeListingPayment(req.seller.id, req.params.id, req.body.fee_plan_id)); } catch (error) { next(error); }
 }
 
+async function initializeBatch(req, res, next) {
+  try { res.status(201).json(await paymentService.initializeListingBatchPayment(req.seller.id, req.body.listing_ids, req.body.fee_plan_id)); } catch (error) { next(error); }
+}
+
 async function status(req, res, next) {
   try { res.json(await paymentService.paymentStatus(req.params.transactionReference, req.seller.id)); } catch (error) { next(error); }
 }
@@ -29,4 +33,4 @@ async function webhook(req, res, next) {
   }
 }
 
-module.exports = { activeFeePlans, initialize, status, verify, sellerPayments, webhook };
+module.exports = { activeFeePlans, initialize, initializeBatch, status, verify, sellerPayments, webhook };

@@ -10,6 +10,8 @@ router.use(requireSellerAuth);
 
 router.get("/profile", sellerController.getProfile);
 router.patch("/profile", requireSameOrigin, sellerController.updateProfile);
+router.post("/profile/image", requireSameOrigin, upload.single("image"), sellerController.uploadProfileImage);
+router.delete("/profile/image", requireSameOrigin, sellerController.deleteProfileImage);
 router.get("/dashboard-summary", sellerController.dashboardSummary);
 router.get("/categories", requireSellerOnboarding, requireActiveSeller, sellerController.categories);
 router.get("/category-requests", requireSellerOnboarding, requireActiveSeller, sellerController.listCategoryRequests);
@@ -29,6 +31,7 @@ router.patch("/listings/:id", requireSellerOnboarding, requireActiveSeller, requ
 router.delete("/listings/:id", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, sellerController.deleteListing);
 router.get("/fee-plans", requireSellerOnboarding, requireActiveSeller, paymentController.activeFeePlans);
 router.get("/payments", paymentController.sellerPayments);
+router.post("/payments/batches/initialize", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, paymentController.initializeBatch);
 router.get("/payments/:transactionReference/status", paymentController.status);
 router.post("/payments/:transactionReference/verify", requireSameOrigin, paymentController.verify);
 router.get("/orders", sellerController.listOrders);

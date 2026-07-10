@@ -200,14 +200,14 @@ router.get("/categories", async (req, res, next) => {
 
 router.post("/categories", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, is_featured = false } = req.body;
+    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true, allow_seller_listings = false } = req.body;
     if (!name) return res.status(400).json({ message: "Category name is required." });
     const slug = await uniqueSlug("categories", name);
     const { rows } = await query(
-      `INSERT INTO categories (name, slug, description, image_url, display_order, is_featured)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO categories (name, slug, description, image_url, display_order, sort_order, is_featured, is_active, allow_seller_listings)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, bool(is_featured)]
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), bool(allow_seller_listings)]
     );
     res.status(201).json(rows[0]);
   } catch (error) {
@@ -217,15 +217,16 @@ router.post("/categories", async (req, res, next) => {
 
 router.put("/categories/:id", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, is_featured = false } = req.body;
+    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true, allow_seller_listings = false } = req.body;
     if (!name) return res.status(400).json({ message: "Category name is required." });
     const slug = await uniqueSlug("categories", name, req.params.id);
     const { rows } = await query(
       `UPDATE categories
-       SET name = $1, slug = $2, description = $3, image_url = $4, display_order = $5, is_featured = $6, updated_at = NOW()
-       WHERE id = $7
+       SET name = $1, slug = $2, description = $3, image_url = $4, display_order = $5, sort_order = $6,
+         is_featured = $7, is_active = $8, allow_seller_listings = $9, updated_at = NOW()
+       WHERE id = $10
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, bool(is_featured), req.params.id]
+      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), bool(allow_seller_listings), req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ message: "Category not found." });
     res.json(rows[0]);
@@ -236,9 +237,28 @@ router.put("/categories/:id", async (req, res, next) => {
 
 router.delete("/categories/:id", async (req, res, next) => {
   try {
+    const usage = await query(
+      `SELECT
+        (SELECT COUNT(*)::int FROM products WHERE category_id = $1) AS product_count,
+        (SELECT COUNT(*)::int FROM marketplace_listings WHERE category_id = $1) AS listing_count,
+        (SELECT COUNT(*)::int FROM marketplace_category_requests WHERE category_id = $1) AS request_count`,
+      [req.params.id]
+    );
+    const used = Number(usage.rows[0].product_count) + Number(usage.rows[0].listing_count) + Number(usage.rows[0].request_count);
+    if (used > 0) {
+      const { rows } = await query(
+        `UPDATE categories
+         SET is_active = FALSE, allow_seller_listings = FALSE, updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [req.params.id]
+      );
+      if (!rows[0]) return res.status(404).json({ message: "Category not found." });
+      return res.json({ action: "deactivated", category: rows[0], usage: usage.rows[0] });
+    }
     const { rowCount } = await query("DELETE FROM categories WHERE id = $1", [req.params.id]);
     if (!rowCount) return res.status(404).json({ message: "Category not found." });
-    res.status(204).end();
+    return res.json({ action: "deleted" });
   } catch (error) {
     next(error);
   }

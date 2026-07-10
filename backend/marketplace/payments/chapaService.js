@@ -42,6 +42,8 @@ async function chapaFetch(path, options = {}) {
 }
 
 async function initializeTransaction({ payment, seller, listing, feePlan }) {
+  const title = listing?.title || payment.description || `${payment.listing_count || 1} Habesha Hub listing(s)`;
+  const paymentId = payment.id;
   const baseUrl = process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000";
   const returnUrl = process.env.MARKETPLACE_PAYMENT_RETURN_URL || `${baseUrl}/sell/payment-success.html`;
   const callbackUrl = process.env.MARKETPLACE_PAYMENT_CALLBACK_URL || `${baseUrl}/api/marketplace/payments/webhooks/chapa`;
@@ -58,11 +60,12 @@ async function initializeTransaction({ payment, seller, listing, feePlan }) {
     return_url: `${returnUrl}?tx_ref=${encodeURIComponent(payment.transaction_reference)}`,
     customization: {
       title: "Habesha Hub Listing Fee",
-      description: `${feePlan.name} for ${listing.title}`
+      description: `${feePlan.name} for ${title}`
     },
     meta: {
-      payment_id: payment.id,
-      listing_id: listing.id,
+      payment_id: paymentId,
+      listing_id: listing?.id || "",
+      batch_id: payment.batch_id || (payment.listing_count ? payment.id : ""),
       seller_id: seller.id,
       fee_plan_id: feePlan.id,
       cancel_url: cancelUrl
@@ -95,4 +98,16 @@ function webhookFingerprint(rawBody, reference = "") {
   return crypto.createHash("sha256").update(`${reference}:${rawBody}`).digest("hex");
 }
 
-module.exports = { txRef, initializeTransaction, verifyTransaction, verifyWebhookSignature, webhookFingerprint };
+function configStatus() {
+  const baseUrl = process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000";
+  return {
+    secretConfigured: Boolean(process.env.CHAPA_SECRET_KEY),
+    webhookSecretConfigured: Boolean(process.env.CHAPA_WEBHOOK_SECRET),
+    callbackUrl: process.env.MARKETPLACE_PAYMENT_CALLBACK_URL || `${baseUrl}/api/marketplace/payments/webhooks/chapa`,
+    returnUrl: process.env.MARKETPLACE_PAYMENT_RETURN_URL || `${baseUrl}/sell/payment-success.html`,
+    cancelUrl: process.env.MARKETPLACE_PAYMENT_CANCEL_URL || `${baseUrl}/sell/payment-failed.html`,
+    appBaseUrl: baseUrl
+  };
+}
+
+module.exports = { txRef, initializeTransaction, verifyTransaction, verifyWebhookSignature, webhookFingerprint, configStatus };
