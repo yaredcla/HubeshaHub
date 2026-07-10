@@ -2,6 +2,7 @@ const SellerPortal = (() => {
   async function request(path, options = {}) {
     const res = await fetch(path, {
       ...options,
+      credentials: "include",
       headers: {
         ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...(options.headers || {})
@@ -69,7 +70,7 @@ const SellerPortal = (() => {
   async function requireSeller() {
     const result = await request("/api/marketplace/auth/me");
     if (!result.authenticated) {
-      location.href = "login.html";
+      location.href = "/sell/login.html";
       return null;
     }
     return result.seller;
@@ -210,7 +211,7 @@ const SellerPortal = (() => {
       const input = document.querySelector("[data-images]");
       const data = new FormData();
       [...input.files].forEach((file) => data.append("images", file));
-      const res = await fetch(`/api/marketplace/seller/listings/${id}/images`, { method: "POST", body: data });
+      const res = await fetch(`/api/marketplace/seller/listings/${id}/images`, { method: "POST", body: data, credentials: "include" });
       if (!res.ok) return toast((await res.json()).message || "Upload failed", "error");
       location.reload();
     });
@@ -416,7 +417,7 @@ const SellerPortal = (() => {
     try {
       await request("/api/marketplace/auth/logout", { method: "POST", body: "{}" });
     } finally {
-      location.href = "login.html";
+      location.href = "/sell/login.html";
     }
   }
 

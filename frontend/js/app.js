@@ -1,13 +1,14 @@
 const api = {
-  async get(path) {
-    const res = await fetch(path);
+  async get(path, options = {}) {
+    const res = await fetch(path, options);
     if (!res.ok) throw new Error((await res.json()).message || "Request failed");
     return res.json();
   },
-  async post(path, body) {
+  async post(path, body, options = {}) {
     const res = await fetch(path, {
+      ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       body: JSON.stringify(body)
     });
     if (!res.ok) throw new Error((await res.json()).message || "Request failed");
@@ -288,7 +289,7 @@ function setupNav(active) {
   });
   nav.querySelector("[data-sell-button]")?.addEventListener("click", async () => {
     try {
-      const status = await api.get("/api/marketplace/auth/status");
+      const status = await api.get("/api/marketplace/auth/status", { credentials: "include" });
       location.href = status.redirect_to || "/api/marketplace/auth/google";
     } catch {
       location.href = "/sell/login.html";

@@ -62,6 +62,7 @@ function sellerSessionMiddleware() {
   if (!process.env.SELLER_SESSION_SECRET) {
     console.warn("SELLER_SESSION_SECRET is not set. Seller sessions will fail until it is configured.");
   }
+  const isProduction = process.env.NODE_ENV === "production";
 
   return session({
     store: new PgSession({
@@ -71,13 +72,15 @@ function sellerSessionMiddleware() {
     }),
     name: "habesha_marketplace_seller.sid",
     secret: process.env.SELLER_SESSION_SECRET || "development-seller-session-secret-change-me",
+    proxy: isProduction,
     resave: false,
     saveUninitialized: false,
     rolling: true,
     cookie: {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isProduction,
       sameSite: "lax",
+      path: "/",
       maxAge: 1000 * 60 * 60 * 24 * 14
     }
   });

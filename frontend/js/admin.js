@@ -18,7 +18,8 @@ const Admin = (() => {
     });
     if (res.status === 401 && !skipAuthRedirect) {
       localStorage.removeItem(tokenKey);
-      location.href = "login.html";
+      localStorage.removeItem(adminKey);
+      location.href = "/admin/login.html";
       return;
     }
     if (!res.ok) {
@@ -110,13 +111,13 @@ const Admin = (() => {
   }
 
   function protect() {
-    if (!token()) location.href = "login.html";
+    if (!token()) location.href = "/admin/login.html";
     const name = document.querySelector("[data-admin-name]");
     if (name) name.textContent = currentAdmin()?.fullname || "Admin";
     document.querySelector("[data-logout]")?.addEventListener("click", () => {
       localStorage.removeItem(tokenKey);
       localStorage.removeItem(adminKey);
-      location.href = "login.html";
+      location.href = "/admin/login.html";
     });
   }
 
@@ -193,7 +194,7 @@ const Admin = (() => {
             localStorage.setItem(tokenKey, result.token);
             localStorage.setItem(adminKey, JSON.stringify(result.admin));
             toast("Logged in successfully.");
-            location.href = "dashboard.html";
+            location.href = "/admin/dashboard.html";
           });
         });
       } catch (error) {

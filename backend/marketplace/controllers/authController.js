@@ -25,14 +25,25 @@ function googleStart(req, res, next) {
 }
 
 function googleCallback(req, res, next) {
+  console.log("Seller Google callback reached");
   passport.authenticate("google", (error, seller) => {
     if (error) return next(error);
     if (!seller) return res.redirect("/sell/login.html?error=google");
+    const redirectTarget = sellerDestination(seller);
     req.session.regenerate((regenerateError) => {
       if (regenerateError) return next(regenerateError);
       req.logIn(seller, (loginError) => {
         if (loginError) return next(loginError);
-        return res.redirect(sellerDestination(seller));
+        req.session.save((saveError) => {
+          if (saveError) return next(saveError);
+          console.log("Seller Google session saved", {
+            sellerId: seller.id,
+            sessionId: req.sessionID,
+            hasPassportSession: Boolean(req.session?.passport?.user),
+            redirectTarget
+          });
+          return res.redirect(redirectTarget);
+        });
       });
     });
   })(req, res, next);
@@ -47,6 +58,13 @@ function me(req, res) {
 
 function status(req, res) {
   const seller = req.isAuthenticated?.() ? req.user : null;
+  console.log("Seller auth/status", {
+    authenticated: Boolean(seller),
+    sellerId: seller?.id || null,
+    sessionId: req.sessionID,
+    hasPassportSession: Boolean(req.session?.passport?.user),
+    redirectTarget: seller ? sellerDestination(seller) : "/api/marketplace/auth/google"
+  });
   return res.json({
     authenticated: Boolean(seller),
     onboarding_complete: Boolean(seller?.onboarding_complete),
@@ -61,7 +79,12 @@ function logout(req, res, next) {
     if (logoutError) return next(logoutError);
     req.session.destroy(async (destroyError) => {
       if (destroyError) return next(destroyError);
-      res.clearCookie("habesha_marketplace_seller.sid");
+      res.clearCookie("habesha_marketplace_seller.sid", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/"
+      });
       if (seller?.id) {
         await auditService.recordAuditLog({
           actorType: "seller",

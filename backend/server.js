@@ -24,6 +24,8 @@ const PORT = process.env.PORT || 3000;
 const API_BASE_URL = process.env.API_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
 const frontendPath = path.join(__dirname, "..", "frontend");
 
+app.set("trust proxy", 1);
+
 if (!process.env.JWT_SECRET) {
   console.warn("JWT_SECRET is not set. Authentication will fail until it is configured.");
 }
@@ -69,6 +71,17 @@ app.use(express.static(frontendPath));
 
 app.get("/", (req, res) => {
   res.sendFile(path.join(frontendPath, "index.html"));
+});
+
+app.get(["/admin", "/admin/", "/sell", "/sell/"], (req, res) => {
+  const target = req.path.startsWith("/admin") ? "/admin/login.html" : "/sell/login.html";
+  res.redirect(target);
+});
+
+app.get(["/admin/*", "/sell/*"], (req, res) => {
+  res.status(404).sendFile(path.join(frontendPath, "404.html"), (error) => {
+    if (error) res.status(404).send("Page not found");
+  });
 });
 
 app.get("*", (req, res, next) => {
