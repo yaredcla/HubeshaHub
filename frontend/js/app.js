@@ -1,7 +1,7 @@
 const api = {
   async get(path, options = {}) {
     const res = await fetch(path, options);
-    if (!res.ok) throw new Error((await res.json()).message || "Request failed");
+    if (!res.ok) throw new Error(formatApiError(await readApiError(res)));
     return res.json();
   },
   async post(path, body, options = {}) {
@@ -11,10 +11,24 @@ const api = {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       body: JSON.stringify(body)
     });
-    if (!res.ok) throw new Error((await res.json()).message || "Request failed");
+    if (!res.ok) throw new Error(formatApiError(await readApiError(res)));
     return res.json();
   }
 };
+
+async function readApiError(res) {
+  try {
+    return await res.json();
+  } catch (error) {
+    return { message: "Request failed" };
+  }
+}
+
+function formatApiError(data) {
+  const errors = Array.isArray(data?.errors) ? data.errors : [];
+  if (errors.length) return errors.map((error) => `${error.field}: ${error.message}`).join("\n");
+  return data?.message || data?.error || "Request failed";
+}
 
 const money = (value) => `${Number(value || 0).toLocaleString()} ETB`;
 const cartKey = "china-import-cart";
@@ -411,6 +425,7 @@ function marketplaceCard(listing) {
   const images = marketplaceImages(listing);
   const image = images[0]?.url || "";
   const hasVariants = Array.isArray(listing.variants) && listing.variants.length > 0;
+  const inStock = Number(listing.stock_quantity || 0) > 0;
   const slug = listing.slug || listing.id;
   return `
     <article class="card">
@@ -422,7 +437,9 @@ function marketplaceCard(listing) {
         <h3><a href="marketplace-listing.html?id=${escapeHtml(slug)}">${escapeHtml(listing.title)}</a></h3>
         <p class="muted">Sold by ${escapeHtml(listing.seller_name || listing.business_name || "seller")}</p>
         <p class="price">${money(listing.price_etb)}</p>
-        ${hasVariants
+        ${!inStock
+          ? `<button class="btn secondary" type="button" disabled>Out of Stock</button>`
+          : hasVariants
           ? `<a class="btn" href="marketplace-listing.html?id=${escapeHtml(slug)}">Choose Options</a>`
           : `<button class="btn" data-add-marketplace="${escapeHtml(listing.id)}" type="button">Add to Cart</button>`}
       </div>
@@ -717,9 +734,17 @@ async function initMarketplaceDetail() {
     thumb.classList.add("active");
   }));
   document.querySelector("[data-add-detail]").addEventListener("click", () => {
+    if (Number(listing.stock_quantity || 0) <= 0) {
+      toast("This listing is out of stock.", "error");
+      return;
+    }
     const selected = listing.variants?.length ? listing.variants.find((variant) => variant.id === variantSelect.value) : null;
     if (listing.variants?.length && !selected) {
       toast("Please choose a listing option.");
+      return;
+    }
+    if (selected && Number(selected.stock_quantity || 0) <= 0) {
+      toast("Selected listing option is out of stock.", "error");
       return;
     }
     withButtonLoading(document.querySelector("[data-add-detail]"), "Adding...", async () => addMarketplaceToCart(listing, selected));

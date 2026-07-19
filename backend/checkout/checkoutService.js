@@ -5,6 +5,59 @@ function cleanText(value, maxLength) {
   return String(value || "").trim().replace(/\s+/g, " ").slice(0, maxLength);
 }
 
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
+}
+
+function addFieldError(fields, field, message) {
+  if (!fields[field]) fields[field] = message;
+}
+
+function fieldErrorsToArray(fields) {
+  return Object.entries(fields).map(([field, message]) => ({ field, message }));
+}
+
+function createCartValidationError(fields) {
+  const errors = fieldErrorsToArray(fields);
+  return Object.assign(new Error("Cart validation failed."), {
+    status: 400,
+    code: "CART_VALIDATION_FAILED",
+    publicError: "Please fix the highlighted cart details and try again.",
+    fields,
+    errors
+  });
+}
+
+function logCartValidation({ payload, buyer, fields, firstPartyInput, marketplaceInput, marketplace }) {
+  if (process.env.NODE_ENV === "production") return;
+  const debugInfo = {
+    submittedPayload: {
+      buyer_name: payload?.buyer_name || payload?.customerName || "",
+      buyer_phone: payload?.buyer_phone || payload?.customerPhone || "",
+      buyer_note_present: Boolean(payload?.buyer_note || payload?.note),
+      item_count: Array.isArray(payload?.items) ? payload.items.length : 0,
+      items: Array.isArray(payload?.items)
+        ? payload.items.map((item) => ({
+          source: item.source || "habesha_hub",
+          product_id: item.product_id || item.productId || null,
+          listing_id: item.listing_id || item.listingId || null,
+          variant_id: item.variant_id || item.variantId || null,
+          quantity: item.quantity
+        }))
+        : []
+    },
+    validationErrors: fieldErrorsToArray(fields),
+    buyer: {
+      name: buyer?.buyer_name || "",
+      phone: buyer?.buyer_phone || ""
+    },
+    productIds: firstPartyInput.map((item) => item.product_id || item.productId || null),
+    listingIds: marketplaceInput.map((item) => item.listing_id || item.listingId || null),
+    sellerIds: marketplace.map((item) => item.listing?.seller_id || null)
+  };
+  console.warn("[checkout] cart validation failed", JSON.stringify(debugInfo, null, 2));
+}
+
 function makeCode(prefix) {
   return `${prefix}-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
@@ -26,9 +79,9 @@ function validateBuyer(body) {
     client_submission_id: cleanText(body.client_submission_id, 120)
   };
   const fields = {};
-  if (!buyer.buyer_name) fields.buyer_name = "Buyer name is required.";
-  if (!buyer.buyer_phone) fields.buyer_phone = "Buyer phone is required.";
-  if (!/^[+0-9()\-\s]{7,40}$/.test(buyer.buyer_phone)) fields.buyer_phone = "Valid buyer phone is required.";
+  if (!buyer.buyer_name) addFieldError(fields, "buyer_name", "Buyer name is required.");
+  if (!buyer.buyer_phone) addFieldError(fields, "buyer_phone", "Buyer phone is required.");
+  if (buyer.buyer_phone && !/^[+0-9()\-\s]{7,40}$/.test(buyer.buyer_phone)) addFieldError(fields, "buyer_phone", "Valid buyer phone is required.");
   if (!buyer.client_submission_id) buyer.client_submission_id = crypto.randomUUID();
   return { buyer, fields };
 }
@@ -39,37 +92,60 @@ async function getExistingSubmission(client, id) {
 }
 
 async function normalizeFirstPartyItems(client, items, fields) {
-  const productIds = items.map((item) => item.product_id || item.productId).filter(Boolean);
-  const variantIds = items.map((item) => item.variant_id || item.variantId).filter(Boolean);
+  items.forEach((item, index) => {
+    const fieldIndex = item._cartIndex ?? index;
+    const productId = item.product_id || item.productId;
+    const variantId = item.variant_id || item.variantId;
+    const quantity = Math.max(Number(item.quantity) || 0, 0);
+    if (!productId) addFieldError(fields, `items.${fieldIndex}.product_id`, "Product ID is required.");
+    else if (!isUuid(productId)) addFieldError(fields, `items.${fieldIndex}.product_id`, "Product ID is invalid.");
+    if (variantId && !isUuid(variantId)) addFieldError(fields, `items.${fieldIndex}.variant_id`, "Variant ID is invalid.");
+    if (!quantity) addFieldError(fields, `items.${fieldIndex}.quantity`, "Quantity must be at least 1.");
+  });
+  const productIds = items.map((item) => item.product_id || item.productId).filter(isUuid);
+  const variantIds = items.map((item) => item.variant_id || item.variantId).filter(isUuid);
   if (!productIds.length) return [];
   const products = await client.query("SELECT id, name, price FROM products WHERE id = ANY($1::uuid[]) AND is_visible = TRUE", [productIds]);
   const productById = Object.fromEntries(products.rows.map((product) => [product.id, product]));
   const variants = variantIds.length ? await client.query("SELECT id, product_id, name, sku, price_adjustment, stock_status FROM product_variants WHERE id = ANY($1::uuid[]) AND is_active = TRUE", [variantIds]) : { rows: [] };
   const variantById = Object.fromEntries(variants.rows.map((variant) => [variant.id, variant]));
   return items.map((item, index) => {
+    const fieldIndex = item._cartIndex ?? index;
     const productId = item.product_id || item.productId;
     const variantId = item.variant_id || item.variantId || null;
     const product = productById[productId];
     const quantity = Math.max(Number(item.quantity) || 0, 0);
-    if (!product) fields[`items.${index}`] = "Habesha Hub product is unavailable.";
-    if (!quantity) fields[`items.${index}.quantity`] = "Quantity must be at least 1.";
+    if (productId && !product) addFieldError(fields, `items.${fieldIndex}`, "Habesha Hub product is unavailable.");
+    if (!quantity) addFieldError(fields, `items.${fieldIndex}.quantity`, "Quantity must be at least 1.");
     const variant = variantId ? variantById[variantId] : null;
-    if (variantId && (!variant || variant.product_id !== productId)) fields[`items.${index}.variant_id`] = "Variant does not match product.";
-    if (variant?.stock_status === "out_of_stock") fields[`items.${index}.stock`] = "Selected variant is out of stock.";
+    if (variantId && (!variant || String(variant.product_id) !== String(productId))) addFieldError(fields, `items.${fieldIndex}.variant_id`, "Variant does not match product.");
+    if (variant?.stock_status === "out_of_stock") addFieldError(fields, `items.${fieldIndex}.stock`, "Selected variant is out of stock.");
     const unitPrice = Math.max(Number(product?.price || 0) + Number(variant?.price_adjustment || 0), 0);
     return { product, variant, quantity, unitPrice, variantLabel: variant ? [variant.name, variant.sku ? `SKU: ${variant.sku}` : ""].filter(Boolean).join(" | ") : "" };
   });
 }
 
 async function normalizeMarketplaceItems(client, items, fields) {
-  const listingIds = items.map((item) => item.listing_id || item.listingId).filter(Boolean);
-  const variantIds = items.map((item) => item.variant_id || item.variantId).filter(Boolean);
+  items.forEach((item, index) => {
+    const fieldIndex = item._cartIndex ?? index;
+    const listingId = item.listing_id || item.listingId;
+    const variantId = item.variant_id || item.variantId;
+    const quantity = Math.max(Number(item.quantity) || 0, 0);
+    if (!listingId) addFieldError(fields, `items.${fieldIndex}.listing_id`, "Listing ID is required.");
+    else if (!isUuid(listingId)) addFieldError(fields, `items.${fieldIndex}.listing_id`, "Listing ID is invalid.");
+    if (variantId && !isUuid(variantId)) addFieldError(fields, `items.${fieldIndex}.variant_id`, "Variant ID is invalid.");
+    if (!quantity) addFieldError(fields, `items.${fieldIndex}.quantity`, "Quantity must be at least 1.");
+  });
+  const listingIds = items.map((item) => item.listing_id || item.listingId).filter(isUuid);
+  const variantIds = items.map((item) => item.variant_id || item.variantId).filter(isUuid);
   if (!listingIds.length) return [];
   const listings = await client.query(
     `SELECT l.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
-      s.phone_number AS seller_phone, s.seller_status
+      s.phone_number AS seller_phone, s.seller_status, s.deleted_at AS seller_deleted_at,
+      c.is_active AS category_is_active, c.allow_seller_listings AS category_allows_seller_listings
      FROM marketplace_listings l
      JOIN marketplace_sellers s ON s.id = l.seller_id
+     JOIN categories c ON c.id = l.category_id
      WHERE l.id = ANY($1::uuid[])`,
     [listingIds]
   );
@@ -77,16 +153,22 @@ async function normalizeMarketplaceItems(client, items, fields) {
   const variants = variantIds.length ? await client.query("SELECT * FROM marketplace_listing_variants WHERE id = ANY($1::uuid[]) AND is_active = TRUE", [variantIds]) : { rows: [] };
   const variantById = Object.fromEntries(variants.rows.map((variant) => [variant.id, variant]));
   return items.map((item, index) => {
+    const fieldIndex = item._cartIndex ?? index;
     const listingId = item.listing_id || item.listingId;
     const listing = listingById[listingId];
     const variantId = item.variant_id || item.variantId || null;
     const quantity = Math.max(Number(item.quantity) || 0, 0);
-    if (!listing || listing.status !== "published" || (listing.expires_at && new Date(listing.expires_at) <= new Date()) || listing.seller_status !== "active") fields[`items.${index}`] = "Marketplace listing is unavailable.";
-    if (!quantity) fields[`items.${index}.quantity`] = "Quantity must be at least 1.";
-    if (listing && quantity > Number(listing.stock_quantity)) fields[`items.${index}.stock`] = "Requested quantity exceeds available stock.";
+    if (listingId && !listing) addFieldError(fields, `items.${fieldIndex}.listing_id`, "Marketplace listing was not found.");
+    if (listing?.deleted_at) addFieldError(fields, `items.${fieldIndex}.listing_id`, "Marketplace listing was deleted.");
+    if (listing && listing.status !== "published") addFieldError(fields, `items.${fieldIndex}.status`, "Marketplace listing is not published.");
+    if (listing?.expires_at && new Date(listing.expires_at) <= new Date()) addFieldError(fields, `items.${fieldIndex}.expires_at`, "Marketplace listing has expired.");
+    if (listing?.seller_deleted_at || listing?.seller_status !== "active") addFieldError(fields, `items.${fieldIndex}.seller_id`, "Marketplace seller is not active.");
+    if (listing && (!listing.category_is_active || !listing.category_allows_seller_listings)) addFieldError(fields, `items.${fieldIndex}.category_id`, "Marketplace listing category is not available.");
+    if (!quantity) addFieldError(fields, `items.${fieldIndex}.quantity`, "Quantity must be at least 1.");
+    if (listing && quantity > Number(listing.stock_quantity)) addFieldError(fields, `items.${fieldIndex}.stock`, "Requested quantity exceeds available stock.");
     const variant = variantId ? variantById[variantId] : null;
-    if (variantId && (!variant || variant.listing_id !== listingId)) fields[`items.${index}.variant_id`] = "Variant does not match listing.";
-    if (variant && quantity > Number(variant.stock_quantity)) fields[`items.${index}.variant_stock`] = "Requested quantity exceeds variant stock.";
+    if (variantId && (!variant || String(variant.listing_id) !== String(listingId))) addFieldError(fields, `items.${fieldIndex}.variant_id`, "Variant does not match listing.");
+    if (variant && quantity > Number(variant.stock_quantity)) addFieldError(fields, `items.${fieldIndex}.variant_stock`, "Requested quantity exceeds variant stock.");
     const unitPrice = Math.max(Number(listing?.price_etb || 0) + Number(variant?.price_adjustment_etb || 0), 0);
     return { listing, variant, quantity, unitPrice, variantLabel: variant?.label || "" };
   });
@@ -97,7 +179,7 @@ async function submitMixedCart(body) {
   try {
     const { buyer, fields } = validateBuyer(body);
     const items = Array.isArray(body.items) ? body.items : [];
-    if (!items.length) fields.items = "Cart items are required.";
+    if (!items.length) addFieldError(fields, "items", "Cart items are required.");
 
     await client.query("BEGIN");
     const existing = await getExistingSubmission(client, buyer.client_submission_id);
@@ -106,11 +188,19 @@ async function submitMixedCart(body) {
       return { ...existing, duplicate: true };
     }
 
-    const firstPartyInput = items.filter((item) => (item.source || "habesha_hub") === "habesha_hub");
-    const marketplaceInput = items.filter((item) => item.source === "marketplace");
+    const indexedItems = items.map((item, index) => ({ ...item, _cartIndex: index }));
+    indexedItems.forEach((item, index) => {
+      const source = item.source || "habesha_hub";
+      if (!["habesha_hub", "marketplace"].includes(source)) addFieldError(fields, `items.${index}.source`, "Cart item source is invalid.");
+    });
+    const firstPartyInput = indexedItems.filter((item) => (item.source || "habesha_hub") === "habesha_hub");
+    const marketplaceInput = indexedItems.filter((item) => item.source === "marketplace");
     const firstParty = await normalizeFirstPartyItems(client, firstPartyInput, fields);
     const marketplace = await normalizeMarketplaceItems(client, marketplaceInput, fields);
-    if (Object.keys(fields).length) throw Object.assign(new Error("Cart validation failed."), { status: 400, fields });
+    if (Object.keys(fields).length) {
+      logCartValidation({ payload: body, buyer, fields, firstPartyInput, marketplaceInput, marketplace });
+      throw createCartValidationError(fields);
+    }
 
     const orders = [];
     if (firstParty.length) {
