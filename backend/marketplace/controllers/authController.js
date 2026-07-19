@@ -27,7 +27,14 @@ function googleStart(req, res, next) {
 function googleCallback(req, res, next) {
   console.log("Seller Google callback reached");
   passport.authenticate("google", (error, seller) => {
-    if (error) return next(error);
+    if (error) {
+      console.error("Seller Google authentication failed", {
+        code: error.code || "",
+        status: error.status || "",
+        message: error.message || "Google authentication failed"
+      });
+      return res.redirect("/sell/login.html?error=google_config");
+    }
     if (!seller) return res.redirect("/sell/login.html?error=google");
     const redirectTarget = sellerDestination(seller);
     req.session.regenerate((regenerateError) => {

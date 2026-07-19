@@ -19,6 +19,7 @@ const marketplaceRoutes = require("./marketplace");
 const checkoutRoutes = require("./checkout/routes");
 const { sellerAuthStack } = require("./marketplace/auth/sellerSession");
 const chapaService = require("./marketplace/payments/chapaService");
+const { googleAuthConfigured } = require("./marketplace/auth/sellerSession");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -127,6 +128,8 @@ async function start() {
     console.log(`Server running on port ${PORT}`);
     console.log(`Server running at http://localhost:${PORT}`);
     console.log(`API base URL: ${API_BASE_URL}`);
+    console.log(`Google seller auth configured: ${googleAuthConfigured() ? "yes" : "no"}`);
+    console.log(`Google callback URL: ${process.env.GOOGLE_CALLBACK_URL || "(missing)"}`);
     console.log(`Chapa secret configured: ${chapaConfig.secretConfigured ? "yes" : "no"}`);
     console.log(`Chapa webhook secret configured: ${chapaConfig.webhookSecretConfigured ? "yes" : "no"}`);
     console.log(`Marketplace payment callback URL: ${chapaConfig.callbackUrl}`);

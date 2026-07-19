@@ -157,6 +157,16 @@ const SellerPortal = (() => {
   }
 
   async function login() {
+    const errorCode = new URLSearchParams(location.search).get("error");
+    const errorBox = document.querySelector("[data-login-error]");
+    if (errorBox && errorCode) {
+      const messages = {
+        google_config: "Google login is not configured correctly yet. Please contact the site owner.",
+        google: "Google login could not be completed. Please try again."
+      };
+      errorBox.textContent = messages[errorCode] || "Login could not be completed. Please try again.";
+      errorBox.hidden = false;
+    }
     const status = await request("/api/marketplace/auth/status");
     if (status.authenticated) {
       location.href = status.redirect_to;
