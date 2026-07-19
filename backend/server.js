@@ -52,6 +52,8 @@ app.use(rateLimit({
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.path.startsWith("/api/marketplace/seller/payments")
+    || /\/api\/marketplace\/seller\/listings\/[^/]+\/payments\/initialize$/.test(req.path),
   handler: (req, res) => {
     const resetTime = req.rateLimit?.resetTime?.getTime?.() || 0;
     const retry_after_seconds = resetTime ? Math.max(Math.ceil((resetTime - Date.now()) / 1000), 1) : 60;

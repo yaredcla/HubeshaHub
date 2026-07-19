@@ -5,6 +5,11 @@ const auditService = require("./auditService");
 const chapaService = require("../payments/chapaService");
 const { parsePagination, cleanSearch } = require("../validators/query");
 
+function devPaymentLog(message, data = {}) {
+  if (process.env.NODE_ENV === "production") return;
+  console.log(`[marketplace-payment] ${message}`, data);
+}
+
 function listingPaymentContract() {
   return {
     owner: "system",
@@ -59,6 +64,13 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
   });
   let chapa;
   try {
+    devPaymentLog("calling chapa initialize", {
+      transaction_reference: reference,
+      listing_count: batch.listing_count,
+      amount_etb: Number(batch.total_amount_etb),
+      callback_configured: Boolean(chapaService.configStatus().callbackUrl),
+      return_configured: Boolean(chapaService.configStatus().returnUrl)
+    });
     chapa = await chapaService.initializeTransaction({
       payment: {
         ...batch,
@@ -71,6 +83,12 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
       feePlan
     });
   } catch (error) {
+    devPaymentLog("chapa initialize failed", {
+      transaction_reference: reference,
+      status: error.status || 500,
+      message: error.message,
+      code: error.code || ""
+    });
     await paymentRepository.markBatchFailed(reference, {
       providerStatus: "initialize_failed",
       providerResponse: error.providerResponse || {},
@@ -80,6 +98,7 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
   }
   const checkoutUrl = chapa.data?.checkout_url || chapa.data?.checkoutUrl || chapa.checkout_url || "";
   if (!/^https:\/\/.+/i.test(checkoutUrl)) {
+    devPaymentLog("chapa initialize missing checkout url", { transaction_reference: reference });
     await paymentRepository.markBatchFailed(reference, {
       providerStatus: "missing_checkout_url",
       providerResponse: chapa,

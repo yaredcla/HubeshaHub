@@ -27,7 +27,8 @@ const SellerPortal = (() => {
     });
     if (!res.ok) {
       let payload = null;
-      try { payload = await res.json(); } catch { try { payload = await res.text(); } catch {} }
+      const raw = await res.text().catch(() => "");
+      try { payload = raw ? JSON.parse(raw) : null; } catch { payload = raw; }
       const message = getErrorMessage(payload, "Request failed");
       if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
         console.error("Seller API request failed", { path, status: res.status, payload });
