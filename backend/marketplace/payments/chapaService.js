@@ -16,6 +16,42 @@ function txRef() {
   return `HH-MKT-${Date.now()}-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
 }
 
+function normalizeChapaText(value, fallback, maxLength) {
+  const text = String(value || fallback)
+    .replace(/\s+/g, " ")
+    .trim();
+  return (text || fallback).slice(0, maxLength);
+}
+
+function extractProviderError(payload) {
+  if (!payload) return "Chapa request failed.";
+  if (typeof payload === "string") return payload;
+  if (typeof payload.message === "string") return payload.message;
+  if (typeof payload.error === "string") return payload.error;
+  if (payload.error && typeof payload.error.message === "string") return payload.error.message;
+  if (payload.data && typeof payload.data.message === "string") return payload.data.message;
+  if (payload.message && typeof payload.message === "object") {
+    const messages = [];
+    for (const [field, value] of Object.entries(payload.message)) {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === "string") messages.push(`${field}: ${item}`);
+        }
+      } else if (typeof value === "string") {
+        messages.push(`${field}: ${value}`);
+      }
+    }
+    if (messages.length) return messages.join("; ");
+  }
+  return "Chapa rejected the payment request.";
+}
+
+function providerStatusToAppStatus(status) {
+  if (status === 400 || status === 422) return status;
+  if (status === 401 || status === 403) return 503;
+  return 502;
+}
+
 async function chapaFetch(path, options = {}) {
   assertChapaReady();
   const controller = new AbortController();
@@ -32,9 +68,10 @@ async function chapaFetch(path, options = {}) {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const providerMessage = body.message || body.error || body.data?.message || "Chapa request failed.";
+      const providerMessage = extractProviderError(body);
       const error = new Error(providerMessage);
-      error.status = 502;
+      error.status = providerStatusToAppStatus(res.status);
+      error.providerHttpStatus = res.status;
       error.publicError = "Payment initialization failed";
       error.providerResponse = body;
       throw error;
@@ -46,7 +83,13 @@ async function chapaFetch(path, options = {}) {
 }
 
 async function initializeTransaction({ payment, seller, listing, feePlan }) {
-  const title = listing?.title || payment.description || `${payment.listing_count || 1} Habesha Hub listing(s)`;
+  const listingCount = Number(payment.listing_count || 1);
+  const title = normalizeChapaText("Habesha Hub", "Habesha Hub", 16);
+  const description = normalizeChapaText(
+    `Payment for ${listingCount} marketplace listing${listingCount === 1 ? "" : "s"}`,
+    "Marketplace listing payment",
+    100
+  );
   const paymentId = payment.id;
   const baseUrl = process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000";
   const returnUrl = process.env.MARKETPLACE_PAYMENT_RETURN_URL || `${baseUrl}/sell/payment-success.html`;
@@ -63,8 +106,8 @@ async function initializeTransaction({ payment, seller, listing, feePlan }) {
     callback_url: callbackUrl,
     return_url: `${returnUrl}?tx_ref=${encodeURIComponent(payment.transaction_reference)}`,
     customization: {
-      title: "Habesha Hub Listing Fee",
-      description: `${feePlan.name} for ${title}`
+      title,
+      description
     },
     meta: {
       payment_id: paymentId,
@@ -75,6 +118,20 @@ async function initializeTransaction({ payment, seller, listing, feePlan }) {
       cancel_url: cancelUrl
     }
   };
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[marketplace-payment] chapa initialize payload", {
+      amount: payload.amount,
+      currency: payload.currency,
+      email: payload.email,
+      first_name: payload.first_name,
+      last_name: payload.last_name,
+      tx_ref: payload.tx_ref,
+      callback_url: payload.callback_url,
+      return_url: payload.return_url,
+      customization: payload.customization,
+      listing_count: listingCount
+    });
+  }
   return chapaFetch("/transaction/initialize", { method: "POST", body: JSON.stringify(payload) });
 }
 
@@ -114,4 +171,4 @@ function configStatus() {
   };
 }
 
-module.exports = { txRef, initializeTransaction, verifyTransaction, verifyWebhookSignature, webhookFingerprint, configStatus };
+module.exports = { txRef, initializeTransaction, verifyTransaction, verifyWebhookSignature, webhookFingerprint, configStatus, extractProviderError };
