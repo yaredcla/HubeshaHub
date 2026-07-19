@@ -142,10 +142,18 @@ async function normalizeMarketplaceItems(client, items, fields) {
   const listings = await client.query(
     `SELECT l.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
       s.phone_number AS seller_phone, s.seller_status, s.deleted_at AS seller_deleted_at,
-      c.is_active AS category_is_active, c.allow_seller_listings AS category_allows_seller_listings
+      c.is_active AS category_is_active, c.allow_seller_listings AS category_allows_seller_listings,
+      primary_image.image_url AS listing_image_url
      FROM marketplace_listings l
      JOIN marketplace_sellers s ON s.id = l.seller_id
      JOIN categories c ON c.id = l.category_id
+     LEFT JOIN LATERAL (
+       SELECT image_url
+       FROM marketplace_listing_images image
+       WHERE image.listing_id = l.id
+       ORDER BY image.sort_order, image.created_at
+       LIMIT 1
+     ) primary_image ON TRUE
      WHERE l.id = ANY($1::uuid[])`,
     [listingIds]
   );
@@ -231,9 +239,9 @@ async function submitMixedCart(body) {
       );
       for (const item of group) {
         await client.query(
-          `INSERT INTO marketplace_order_items (order_id, listing_id, variant_id, product_title_snapshot, variant_label_snapshot, unit_price_etb, quantity, subtotal_etb, source)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'marketplace')`,
-          [order.rows[0].id, item.listing.id, item.variant?.id || null, item.listing.title, item.variantLabel, item.unitPrice, item.quantity, item.unitPrice * item.quantity]
+          `INSERT INTO marketplace_order_items (order_id, listing_id, variant_id, product_title_snapshot, listing_image_url_snapshot, variant_label_snapshot, unit_price_etb, quantity, subtotal_etb, source)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'marketplace')`,
+          [order.rows[0].id, item.listing.id, item.variant?.id || null, item.listing.title, item.listing.listing_image_url || "", item.variantLabel, item.unitPrice, item.quantity, item.unitPrice * item.quantity]
         );
       }
       orders.push({ source: "marketplace", cart_code: code, seller_id: sellerId, seller_name: first.seller_name, seller_phone: first.seller_phone || "", total_etb: total, items: group.map((item) => ({ title: item.listing.title, quantity: item.quantity })) });

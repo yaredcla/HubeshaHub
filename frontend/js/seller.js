@@ -68,6 +68,36 @@ const SellerPortal = (() => {
       .replaceAll("'", "&#39;");
   }
 
+  function orderItemImage(item) {
+    const title = item.listing_title || item.listing_title_snapshot || "Marketplace item";
+    return item.listing_image_url
+      ? `<img src="${esc(item.listing_image_url)}" alt="${esc(title)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">`
+      : "";
+  }
+
+  function orderItemCard(item) {
+    const title = item.listing_title || item.listing_title_snapshot || "Marketplace item";
+    const variant = item.variant_label || item.variant_label_snapshot || "";
+    const unitPrice = item.unit_price ?? item.unit_price_etb;
+    const lineTotal = item.line_total ?? item.subtotal_etb;
+    return `
+      <article class="order-item-card">
+        <div class="order-item-media">
+          ${orderItemImage(item)}
+          <div class="order-item-placeholder" ${item.listing_image_url ? "hidden" : ""}>No image</div>
+        </div>
+        <div class="order-item-info">
+          <h3>${esc(title)}</h3>
+          ${variant ? `<p><strong>Variant:</strong> ${esc(variant)}</p>` : `<p class="muted">No variant selected</p>`}
+          <p><strong>Quantity:</strong> ${Number(item.quantity || 0)}</p>
+          <p><strong>Unit price:</strong> ${Number(unitPrice || 0).toLocaleString()} ETB</p>
+          <p><strong>Subtotal:</strong> ${Number(lineTotal || 0).toLocaleString()} ETB</p>
+          <p><strong>Status:</strong> <span class="status">${esc(item.status || "pending")}</span></p>
+          <p class="muted">Listing ID: ${esc(item.listing_id || "")}</p>
+        </div>
+      </article>`;
+  }
+
   function startCountdown(button, seconds) {
     let remaining = Math.max(Number(seconds) || 0, 1);
     button.disabled = true;
@@ -430,8 +460,7 @@ const SellerPortal = (() => {
         <p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>
         ${order.buyer_note ? `<p><strong>Note:</strong> ${esc(order.buyer_note)}</p>` : ""}
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Item</th><th>Variant</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead><tbody>${(order.items || []).map((item) => `
-        <tr><td>${esc(item.listing_title_snapshot)}</td><td>${esc(item.variant_label_snapshot || "")}</td><td>${item.quantity}</td><td>${Number(item.unit_price_etb || 0).toLocaleString()} ETB</td><td>${Number(item.subtotal_etb || 0).toLocaleString()} ETB</td></tr>`).join("")}</tbody></table></div>
+      <div class="panel order-items-panel"><h3>Items</h3>${(order.items || []).map(orderItemCard).join("") || `<p class="muted">No items found.</p>`}</div>
       <form class="panel" data-status-form>
         <h3>Update status</h3>
         <select class="field" name="status" required><option value="">Choose next status</option><option value="confirmed">Confirmed</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>

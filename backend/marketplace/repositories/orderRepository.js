@@ -1,5 +1,38 @@
 const { query } = require("../../config/db");
 
+const orderItemDetailsSelect = `
+  SELECT
+    i.id,
+    i.order_id,
+    i.listing_id,
+    COALESCE(NULLIF(i.product_title_snapshot, ''), NULLIF(l.title, ''), 'Marketplace item') AS listing_title,
+    COALESCE(NULLIF(i.listing_image_url_snapshot, ''), NULLIF(primary_image.image_url, ''), '') AS listing_image_url,
+    i.variant_id,
+    COALESCE(NULLIF(i.variant_label_snapshot, ''), NULLIF(v.label, ''), '') AS variant_label,
+    i.quantity,
+    i.unit_price_etb AS unit_price,
+    i.subtotal_etb AS line_total,
+    i.unit_price_etb,
+    i.subtotal_etb,
+    i.product_title_snapshot AS listing_title_snapshot,
+    i.listing_image_url_snapshot,
+    i.variant_label_snapshot,
+    COALESCE(NULLIF(i.item_status, ''), o.status) AS status,
+    i.source,
+    i.created_at
+  FROM marketplace_order_items i
+  JOIN marketplace_orders o ON o.id = i.order_id
+  LEFT JOIN marketplace_listings l ON l.id = i.listing_id
+  LEFT JOIN marketplace_listing_variants v ON v.id = i.variant_id
+  LEFT JOIN LATERAL (
+    SELECT image_url
+    FROM marketplace_listing_images image
+    WHERE image.listing_id = i.listing_id
+    ORDER BY image.sort_order, image.created_at
+    LIMIT 1
+  ) primary_image ON TRUE
+`;
+
 async function listSellerOrders({ sellerId, search = "", status = "", page, limit, offset }) {
   const params = [sellerId, `%${search}%`, status, limit, offset];
   const where = `o.seller_id = $1 AND o.deleted_at IS NULL AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2) AND ($3 = '' OR o.status = $3)`;
@@ -13,7 +46,7 @@ async function listSellerOrders({ sellerId, search = "", status = "", page, limi
 async function getSellerOrder(sellerId, orderId) {
   const [order, items, history] = await Promise.all([
     query("SELECT * FROM marketplace_orders WHERE id = $1 AND seller_id = $2 AND deleted_at IS NULL", [orderId, sellerId]),
-    query("SELECT * FROM marketplace_order_items WHERE order_id = $1 ORDER BY created_at", [orderId]),
+    query(`${orderItemDetailsSelect} WHERE i.order_id = $1 AND o.seller_id = $2 ORDER BY i.created_at`, [orderId, sellerId]),
     query("SELECT * FROM marketplace_order_status_history WHERE order_id = $1 ORDER BY created_at", [orderId])
   ]);
   if (!order.rows[0]) return null;
@@ -63,7 +96,7 @@ async function getAdminOrder(orderId) {
        WHERE o.id = $1 AND o.deleted_at IS NULL`,
       [orderId]
     ),
-    query("SELECT * FROM marketplace_order_items WHERE order_id = $1 ORDER BY created_at", [orderId]),
+    query(`${orderItemDetailsSelect} WHERE i.order_id = $1 ORDER BY i.created_at`, [orderId]),
     query("SELECT * FROM marketplace_order_status_history WHERE order_id = $1 ORDER BY created_at", [orderId])
   ]);
   if (!order.rows[0]) return null;

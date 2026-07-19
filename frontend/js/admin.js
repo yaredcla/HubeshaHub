@@ -47,6 +47,45 @@ const Admin = (() => {
     setTimeout(() => box.classList.remove("show"), 2600);
   }
 
+  function esc(value = "") {
+    return String(value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function orderItemImage(item) {
+    const title = item.listing_title || item.listing_title_snapshot || "Marketplace item";
+    return item.listing_image_url
+      ? `<img src="${esc(item.listing_image_url)}" alt="${esc(title)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">`
+      : "";
+  }
+
+  function orderItemCard(item) {
+    const title = item.listing_title || item.listing_title_snapshot || "Marketplace item";
+    const variant = item.variant_label || item.variant_label_snapshot || "";
+    const unitPrice = item.unit_price ?? item.unit_price_etb;
+    const lineTotal = item.line_total ?? item.subtotal_etb;
+    return `
+      <article class="order-item-card">
+        <div class="order-item-media">
+          ${orderItemImage(item)}
+          <div class="order-item-placeholder" ${item.listing_image_url ? "hidden" : ""}>No image</div>
+        </div>
+        <div class="order-item-info">
+          <h3>${esc(title)}</h3>
+          ${variant ? `<p><strong>Variant:</strong> ${esc(variant)}</p>` : `<p class="muted">No variant selected</p>`}
+          <p><strong>Quantity:</strong> ${Number(item.quantity || 0)}</p>
+          <p><strong>Unit price:</strong> ${Number(unitPrice || 0).toLocaleString()} ETB</p>
+          <p><strong>Subtotal:</strong> ${Number(lineTotal || 0).toLocaleString()} ETB</p>
+          <p><strong>Status:</strong> <span class="status-pill">${esc(item.status || "pending")}</span></p>
+          <p class="muted">Listing ID: ${esc(item.listing_id || "")}</p>
+        </div>
+      </article>`;
+  }
+
   function pageLoader() {
     let loader = document.querySelector(".page-loader");
     if (!loader) {
@@ -940,9 +979,9 @@ const Admin = (() => {
       const detail = document.querySelector("[data-detail]");
       detail.innerHTML = `<div class="panel">${inlineLoading("Loading order...")}</div>`;
       const order = await request(`/api/admin/marketplace/orders/${id}`);
-      detail.innerHTML = `<div class="panel"><h2>${order.cart_code}</h2><p><strong>Seller:</strong> ${order.seller_name || order.sold_by_snapshot || ""} ${order.seller_phone_snapshot ? `| ${order.seller_phone_snapshot}` : ""}</p><p><strong>Buyer:</strong> ${order.buyer_name || "Customer"} ${order.buyer_phone ? `| ${order.buyer_phone}` : ""}</p><p><strong>Status:</strong> <span class="status-pill">${order.status}</span></p><p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>${order.buyer_note ? `<p><strong>Note:</strong> ${order.buyer_note}</p>` : ""}</div>
-      <div class="panel table-wrap"><table><thead><tr><th>Item</th><th>Variant</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead><tbody>${(order.items || []).map((item) => `<tr><td>${item.listing_title_snapshot}</td><td>${item.variant_label_snapshot || ""}</td><td>${item.quantity}</td><td>${Number(item.unit_price_etb || 0).toLocaleString()} ETB</td><td>${Number(item.subtotal_etb || 0).toLocaleString()} ETB</td></tr>`).join("")}</tbody></table></div>
-      <div class="panel"><h3>Status History</h3>${(order.history || []).map((row) => `<p><strong>${row.from_status || "new"} -> ${row.to_status}</strong><br><span class="muted">${new Date(row.created_at).toLocaleString()} ${row.note || ""}</span></p>`).join("") || `<p class="muted">No history yet.</p>`}</div>`;
+      detail.innerHTML = `<div class="panel"><h2>${esc(order.cart_code)}</h2><p><strong>Seller:</strong> ${esc(order.seller_name || order.sold_by_snapshot || "")} ${order.seller_phone_snapshot ? `| ${esc(order.seller_phone_snapshot)}` : ""}</p><p><strong>Buyer:</strong> ${esc(order.buyer_name || "Customer")} ${order.buyer_phone ? `| ${esc(order.buyer_phone)}` : ""}</p><p><strong>Status:</strong> <span class="status-pill">${esc(order.status)}</span></p><p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>${order.buyer_note ? `<p><strong>Note:</strong> ${esc(order.buyer_note)}</p>` : ""}</div>
+      <div class="panel order-items-panel"><h3>Items</h3>${(order.items || []).map(orderItemCard).join("") || `<p class="muted">No items found.</p>`}</div>
+      <div class="panel"><h3>Status History</h3>${(order.history || []).map((row) => `<p><strong>${esc(row.from_status || "new")} -> ${esc(row.to_status)}</strong><br><span class="muted">${new Date(row.created_at).toLocaleString()} ${esc(row.note || "")}</span></p>`).join("") || `<p class="muted">No history yet.</p>`}</div>`;
     }
     document.querySelector("[data-search]").addEventListener("input", () => { page = 1; load(); });
     document.querySelector("[data-status]").addEventListener("change", () => { page = 1; load(); });
