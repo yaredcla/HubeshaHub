@@ -179,16 +179,6 @@ const Admin = (() => {
     return Object.fromEntries([...data.entries()].map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]));
   }
 
-  function isValidExternalUrl(url) {
-    if (!url || typeof url !== "string") return false;
-    try {
-      const parsed = new URL(url.trim());
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }
-
   function extractYouTubeVideoId(value) {
     const text = String(value || "").trim();
     if (!text) return "";
@@ -579,7 +569,6 @@ const Admin = (() => {
       "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
-      "tutorial_video_title", "tutorial_video_description", "tutorial_button_text", "tutorial_video_url", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
     const tutorialVideoGroups = [
@@ -612,10 +601,6 @@ const Admin = (() => {
             <label>Upload Splash Screen <input class="field" data-upload-target="mobile_splash_screen_url" type="file" accept="image/*"></label>
             <label>Upload Notification Icon <input class="field" data-upload-target="mobile_notification_icon_url" type="file" accept="image/png"></label>
             <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
-          </div>
-          <div class="panel" style="margin-top:14px">
-            <h2>Tutorial Link</h2>
-            <p class="muted">Set any external tutorial link. It can be YouTube, Cloudinary, TikTok, Telegram, Google Drive, or another valid URL.</p>
           </div>
           <div class="panel" style="margin-top:14px">
             <h2>Homepage Tutorial Videos</h2>
@@ -702,10 +687,6 @@ const Admin = (() => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, "Saving...", async () => {
             const payload = values(form);
-            if (payload.tutorial_video_url && !isValidExternalUrl(payload.tutorial_video_url)) {
-              toast("Please enter a valid tutorial link starting with http:// or https://.", "error");
-              return;
-            }
             const invalidVideoField = Object.entries(payload).find(([field, value]) => isTutorialYouTubeField(field) && value && !extractYouTubeVideoId(value));
             if (invalidVideoField) {
               toast(`Please enter a valid YouTube URL or video ID for ${invalidVideoField[0].replaceAll("_", " ")}.`, "error");

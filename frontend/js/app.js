@@ -255,36 +255,6 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function renderTutorial(targetSelector = null) {
-  const video = siteState.tutorialVideo;
-  const tutorialUrl = video?.url || siteState.tutorial_url || siteState.settings?.tutorial_video_url || "";
-  const isVisible = video?.is_visible || siteState.tutorial_visible;
-  const title = escapeHtml(video?.title || siteState.tutorial_title || "How to use Habesha Hub");
-  const description = escapeHtml(video?.description || siteState.tutorial_description || "");
-  const buttonText = escapeHtml(video?.button_text || siteState.tutorial_button_text || "Press here for tutorial on how to use Habesha Hub");
-  const safeTutorialUrl = escapeHtml(tutorialUrl);
-  if (!isVisible || !tutorialUrl) return;
-  if (targetSelector) {
-    const target = document.querySelector(targetSelector);
-    if (!target) return;
-    target.innerHTML = `
-      <div class="panel">
-        <span class="pill">Tutorial</span>
-        <h2>${title}</h2>
-        <p class="muted">${description}</p>
-        <a class="btn tutorial-link-button" href="${safeTutorialUrl}" target="_blank" rel="noopener noreferrer">${buttonText}</a>
-      </div>`;
-    return;
-  }
-  const section = document.querySelector("[data-tutorial-section]");
-  if (!section) return;
-  section.hidden = false;
-  document.querySelector("[data-tutorial-title]").textContent = video?.title || siteState.tutorial_title || "How to use Habesha Hub";
-  document.querySelector("[data-tutorial-description]").textContent = video?.description || siteState.tutorial_description || "";
-  const frame = document.querySelector("[data-tutorial-video]");
-  frame.innerHTML = `<a class="btn tutorial-link-button" href="${safeTutorialUrl}" target="_blank" rel="noopener noreferrer">${buttonText}</a>`;
-}
-
 function extractYouTubeVideoId(value) {
   const text = String(value || "").trim();
   if (!text) return "";
@@ -633,7 +603,6 @@ async function initHome() {
   bindAddButtons([...featured.items, ...newest.items]);
   bindProductImagePreviews([...featured.items, ...newest.items]);
   renderTutorialVideos();
-  renderTutorial();
 }
 
 function ensureImagePreviewModal() {
@@ -1073,7 +1042,6 @@ async function initContact() {
     ${socialItems.length ? `<div class="actions">${socialItems.map(([label, url]) => `<a class="btn secondary" href="${url}" target="_blank" rel="noreferrer">${label}</a>`).join("")}</div>` : ""}`;
   document.querySelector("[data-about-title]").textContent = s.about_title || "";
   document.querySelector("[data-about-description]").textContent = s.about_description || "";
-  renderTutorial("[data-tutorial-card]");
 }
 
 document.addEventListener("keydown", (event) => {
