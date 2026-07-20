@@ -1,5 +1,6 @@
 const orderRepository = require("../repositories/orderRepository");
 const auditService = require("./auditService");
+const notificationService = require("./notificationService");
 const { parsePagination, cleanSearch } = require("../validators/query");
 
 const transitions = {
@@ -27,6 +28,35 @@ async function updateSellerOrderStatus({ sellerId, orderId, nextStatus }) {
   }
   const updated = await orderRepository.updateSellerOrderStatus({ sellerId, orderId, fromStatus: order.status, toStatus: nextStatus, actorId: sellerId });
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "marketplace_order_status_changed", entityType: "marketplace_order", entityId: orderId, metadata: { from: order.status, to: nextStatus } });
+  await notificationService.createMany([
+    {
+      recipientType: "seller",
+      recipientId: sellerId,
+      actorType: "seller",
+      actorId: sellerId,
+      type: `order_${nextStatus}`,
+      title: `Order ${nextStatus}`,
+      message: `Order ${updated.cart_code} was changed from ${order.status} to ${nextStatus}.`,
+      linkUrl: `/sell/order-details.html?id=${updated.id}`,
+      entityType: "marketplace_order",
+      entityId: updated.id,
+      priority: ["cancelled", "completed"].includes(nextStatus) ? "high" : "normal",
+      eventKey: `marketplace-order-status-seller-${updated.id}-${nextStatus}`
+    },
+    {
+      recipientType: "all_admins",
+      actorType: "seller",
+      actorId: sellerId,
+      type: `order_${nextStatus}`,
+      title: `Marketplace order ${nextStatus}`,
+      message: `Seller changed order ${updated.cart_code} from ${order.status} to ${nextStatus}.`,
+      linkUrl: `/admin/marketplace-orders.html`,
+      entityType: "marketplace_order",
+      entityId: updated.id,
+      priority: "normal",
+      eventKey: `marketplace-order-status-admin-${updated.id}-${nextStatus}`
+    }
+  ]);
   return updated;
 }
 

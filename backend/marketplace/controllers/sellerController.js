@@ -4,6 +4,7 @@ const sellerListingService = require("../services/sellerListingService");
 const categoryService = require("../services/categoryService");
 const categoryRequestService = require("../services/categoryRequestService");
 const marketplaceOrderService = require("../services/marketplaceOrderService");
+const notificationService = require("../services/notificationService");
 
 function notEnabled(req, res) {
   res.status(501).json({
@@ -219,6 +220,62 @@ async function updateOrderStatus(req, res, next) {
   }
 }
 
+function sellerNotificationOwner(req) {
+  return { type: "seller", id: req.seller.id, role: "seller", email: req.seller.email };
+}
+
+async function listNotifications(req, res, next) {
+  try {
+    res.json(await notificationService.listNotifications(sellerNotificationOwner(req), req.query));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function unreadNotificationCount(req, res, next) {
+  try {
+    res.json({ count: await notificationService.unreadCount(sellerNotificationOwner(req)) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function markNotificationRead(req, res, next) {
+  try {
+    const row = await notificationService.markRead(sellerNotificationOwner(req), req.params.id);
+    if (!row) return res.status(404).json({ message: "Notification not found." });
+    return res.json(row);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function markAllNotificationsRead(req, res, next) {
+  try {
+    res.json(await notificationService.markAllRead(sellerNotificationOwner(req)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteNotification(req, res, next) {
+  try {
+    const deleted = await notificationService.deleteNotification(sellerNotificationOwner(req), req.params.id);
+    if (!deleted) return res.status(404).json({ message: "Notification not found." });
+    return res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteReadNotifications(req, res, next) {
+  try {
+    res.json(await notificationService.deleteRead(sellerNotificationOwner(req)));
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   notEnabled,
   getProfile,
@@ -243,5 +300,11 @@ module.exports = {
   createCategoryRequest,
   listOrders,
   getOrder,
-  updateOrderStatus
+  updateOrderStatus,
+  listNotifications,
+  unreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+  deleteNotification,
+  deleteReadNotifications
 };

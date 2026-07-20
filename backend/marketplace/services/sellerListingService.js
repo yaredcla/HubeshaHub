@@ -3,6 +3,7 @@ const { cloudinary, assertCloudinaryReady } = require("../../config/cloudinary")
 const listingRepository = require("../repositories/listingRepository");
 const categoryRepository = require("../repositories/categoryRepository");
 const auditService = require("./auditService");
+const notificationService = require("./notificationService");
 const { slugify } = require("../utils/slug");
 const { parsePagination, cleanSearch } = require("../validators/query");
 const { validateListing, validateVariant } = require("../validators/listing");
@@ -194,6 +195,35 @@ async function submitForReview(sellerId, listingId) {
   if (Object.keys(fields).length) throw validationError(fields);
   const updated = await listingRepository.submitForReview(sellerId, listingId);
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "seller_submitted_listing_for_review", entityType: "marketplace_listing", entityId: listingId, metadata: {} });
+  await notificationService.createMany([
+    {
+      recipientType: "seller",
+      recipientId: sellerId,
+      actorType: "seller",
+      actorId: sellerId,
+      type: "listing_submitted",
+      title: "Listing submitted for review",
+      message: `Your listing "${updated.title}" was submitted to Habesha Hub for admin review.`,
+      linkUrl: `/sell/edit-listing.html?id=${updated.id}`,
+      entityType: "marketplace_listing",
+      entityId: updated.id,
+      priority: "normal",
+      eventKey: `listing-submitted-seller-${updated.id}-${updated.submitted_for_review_at || updated.updated_at}`
+    },
+    {
+      recipientType: "all_admins",
+      actorType: "seller",
+      actorId: sellerId,
+      type: "moderation_required",
+      title: "Marketplace listing needs review",
+      message: `Seller submitted "${updated.title}" for marketplace review.`,
+      linkUrl: `/admin/marketplace-listings.html`,
+      entityType: "marketplace_listing",
+      entityId: updated.id,
+      priority: "high",
+      eventKey: `listing-submitted-admin-${updated.id}-${updated.submitted_for_review_at || updated.updated_at}`
+    }
+  ]);
   return updated;
 }
 

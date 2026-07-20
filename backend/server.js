@@ -85,6 +85,7 @@ app.use("/api/admin/marketplace", marketplaceRoutes.adminRoutes);
 app.use("/api/admin", adminRoutes);
 console.log("Admin routes loaded");
 console.log("Marketplace routes loaded");
+console.log("Notification routes loaded");
 app.use("/api/carts", cartRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/uploads", uploadRoutes);

@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { pool } = require("../config/db");
+const notificationService = require("../marketplace/services/notificationService");
 
 function cleanText(value, maxLength) {
   return String(value || "").trim().replace(/\s+/g, " ").slice(0, maxLength);
@@ -211,6 +212,7 @@ async function submitMixedCart(body) {
     }
 
     const orders = [];
+    const notificationPayloads = [];
     if (firstParty.length) {
       const total = firstParty.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
       const code = await uniqueCode(client, "carts", "HH");
@@ -245,11 +247,39 @@ async function submitMixedCart(body) {
         );
       }
       orders.push({ source: "marketplace", cart_code: code, seller_id: sellerId, seller_name: first.seller_name, seller_phone: first.seller_phone || "", total_etb: total, items: group.map((item) => ({ title: item.listing.title, quantity: item.quantity })) });
+      notificationPayloads.push(
+        {
+          recipientType: "seller",
+          recipientId: sellerId,
+          actorType: "customer",
+          type: "new_order",
+          title: "New marketplace order",
+          message: `New order ${code} was submitted for ${total.toLocaleString()} ETB.`,
+          linkUrl: `/sell/orders.html`,
+          entityType: "marketplace_order",
+          entityId: order.rows[0].id,
+          priority: "high",
+          eventKey: `marketplace-order-seller-${order.rows[0].id}`
+        },
+        {
+          recipientType: "all_admins",
+          actorType: "customer",
+          type: "new_order",
+          title: "New marketplace order",
+          message: `Order ${code} was submitted for seller ${first.seller_name || "Marketplace seller"}.`,
+          linkUrl: `/admin/marketplace-orders.html`,
+          entityType: "marketplace_order",
+          entityId: order.rows[0].id,
+          priority: "normal",
+          eventKey: `marketplace-order-admin-${order.rows[0].id}`
+        }
+      );
     }
 
     const response = { message: "Your order request was submitted successfully. Each seller has a separate Cart ID.", orders };
     await client.query("INSERT INTO marketplace_checkout_submissions (client_submission_id, buyer_phone, response) VALUES ($1,$2,$3)", [buyer.client_submission_id, buyer.buyer_phone, response]);
     await client.query("COMMIT");
+    await notificationService.createMany(notificationPayloads);
     return response;
   } catch (error) {
     await client.query("ROLLBACK");

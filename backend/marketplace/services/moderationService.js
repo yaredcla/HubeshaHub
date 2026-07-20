@@ -4,6 +4,7 @@ const categoryRepository = require("../repositories/categoryRepository");
 const { cloudinary, assertCloudinaryReady } = require("../../config/cloudinary");
 const { slugify } = require("../utils/slug");
 const { validateListing, validateVariant } = require("../validators/listing");
+const notificationService = require("./notificationService");
 
 function listingModerationContract() {
   return {
@@ -156,6 +157,26 @@ async function moderateListing({ id, nextStatus, rejectionReason, admin }) {
     entityId: id,
     metadata: { rejection_reason: rejectionReason || "" }
   });
+  const approved = nextStatus === "approved_for_payment" || nextStatus === "published";
+  const rejected = nextStatus === "rejected";
+  if (approved || rejected) {
+    await notificationService.createNotification({
+      recipientType: "seller",
+      recipientId: current.seller_id,
+      actorType: admin.role === "super_admin" ? "super_admin" : "admin",
+      actorId: admin.id,
+      type: approved ? "listing_approved" : "listing_rejected",
+      title: approved ? "Listing approved" : "Listing rejected",
+      message: approved
+        ? `Your listing "${current.title}" was approved. Complete payment if required to publish it.`
+        : `Your listing "${current.title}" was rejected. Reason: ${rejectionReason || "No reason provided."}`,
+      linkUrl: `/sell/edit-listing.html?id=${current.id}`,
+      entityType: "marketplace_listing",
+      entityId: current.id,
+      priority: rejected ? "high" : "normal",
+      eventKey: `listing-${approved ? "approved" : "rejected"}-${current.id}`
+    });
+  }
   return listing;
 }
 

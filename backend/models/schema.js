@@ -246,6 +246,36 @@ async function initializeDatabase() {
     )
   `);
 
+  await query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      recipient_type TEXT NOT NULL CHECK (recipient_type IN ('customer', 'seller', 'admin', 'super_admin', 'all_admins', 'all_sellers', 'system')),
+      recipient_id TEXT NOT NULL DEFAULT '',
+      actor_type TEXT NOT NULL DEFAULT 'system',
+      actor_id TEXT NOT NULL DEFAULT '',
+      notification_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL DEFAULT '',
+      link_url TEXT NOT NULL DEFAULT '',
+      entity_type TEXT NOT NULL DEFAULT '',
+      entity_id TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      read_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ,
+      metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+      event_key TEXT NOT NULL DEFAULT ''
+    )
+  `);
+
+  await query("CREATE INDEX IF NOT EXISTS idx_notifications_recipient_read ON notifications (recipient_type, recipient_id, is_read)");
+  await query("CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created ON notifications (recipient_type, recipient_id, created_at DESC)");
+  await query("CREATE INDEX IF NOT EXISTS idx_notifications_entity ON notifications (entity_type, entity_id)");
+  await query("CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications (created_at DESC)");
+  await query("CREATE INDEX IF NOT EXISTS idx_notifications_expires ON notifications (expires_at)");
+  await query("CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_event_key ON notifications (event_key) WHERE event_key <> ''");
+
   console.log("Tables created");
   await seedInitialData();
 }

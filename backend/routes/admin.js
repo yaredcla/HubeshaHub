@@ -2,6 +2,7 @@ const express = require("express");
 const bcrypt = require("bcrypt");
 const { query, pool } = require("../config/db");
 const { requireAuth, requireSuperAdmin } = require("../middleware/auth");
+const notificationService = require("../marketplace/services/notificationService");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -92,6 +93,76 @@ router.get("/settings", async (req, res, next) => {
   try {
     const { rows } = await query("SELECT key, value FROM site_settings ORDER BY key");
     res.json(Object.fromEntries(rows.map((row) => [row.key, row.value])));
+  } catch (error) {
+    next(error);
+  }
+});
+
+function adminNotificationOwner(req) {
+  return {
+    type: "admin",
+    id: req.admin.id,
+    role: req.admin.role === "super_admin" ? "super_admin" : "admin",
+    email: req.admin.email,
+    username: req.admin.username
+  };
+}
+
+router.get("/notifications", async (req, res, next) => {
+  try {
+    res.json(await notificationService.listNotifications(adminNotificationOwner(req), req.query));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/notifications/unread-count", async (req, res, next) => {
+  try {
+    res.json({ count: await notificationService.unreadCount(adminNotificationOwner(req)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/notifications/read-all", async (req, res, next) => {
+  try {
+    res.json(await notificationService.markAllRead(adminNotificationOwner(req)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/notifications/read", async (req, res, next) => {
+  try {
+    res.json(await notificationService.deleteRead(adminNotificationOwner(req)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/notifications/:id/read", async (req, res, next) => {
+  try {
+    const row = await notificationService.markRead(adminNotificationOwner(req), req.params.id);
+    if (!row) return res.status(404).json({ message: "Notification not found." });
+    return res.json(row);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/notifications/:id", async (req, res, next) => {
+  try {
+    const deleted = await notificationService.deleteNotification(adminNotificationOwner(req), req.params.id);
+    if (!deleted) return res.status(404).json({ message: "Notification not found." });
+    return res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/notifications/announcement", async (req, res, next) => {
+  try {
+    res.status(201).json(await notificationService.createAnnouncement({ admin: req.admin, body: req.body }));
   } catch (error) {
     next(error);
   }

@@ -5,6 +5,11 @@ const Admin = (() => {
   const currentAdmin = () => JSON.parse(localStorage.getItem(adminKey) || "null");
   const runningActions = new Set();
   let siteBrandingPromise = null;
+  let notificationPoll = null;
+  let notificationVisibilityHandler = null;
+  let notificationKeydownHandler = null;
+  let notificationOutsideClickHandler = null;
+  let notificationsDisabled = false;
 
   function setFavicon(url) {
     let link = document.querySelector("link[rel='icon']");
@@ -57,16 +62,28 @@ const Admin = (() => {
   }
 
   function toast(message, type = "success") {
-    let box = document.querySelector(".toast");
+    let box = document.querySelector(".toast-stack");
     if (!box) {
       box = document.createElement("div");
-      box.className = "toast";
+      box.className = "toast-stack";
+      box.setAttribute("aria-live", "polite");
+      box.setAttribute("aria-atomic", "false");
       document.body.appendChild(box);
     }
-    box.className = `toast ${type}`;
-    box.textContent = message;
-    box.classList.add("show");
-    setTimeout(() => box.classList.remove("show"), 2600);
+    const duplicate = [...box.querySelectorAll(".toast")].find((node) => node.dataset.message === message);
+    if (duplicate) return;
+    const item = document.createElement("div");
+    item.className = `toast ${type}`;
+    item.dataset.message = message;
+    item.tabIndex = 0;
+    item.innerHTML = `<span>${esc(message)}</span><button type="button" aria-label="Dismiss notification">x</button>`;
+    const remove = () => item.remove();
+    let timer = setTimeout(remove, type === "error" ? 5200 : 3200);
+    item.addEventListener("mouseenter", () => clearTimeout(timer));
+    item.addEventListener("focusin", () => clearTimeout(timer));
+    item.addEventListener("mouseleave", () => { timer = setTimeout(remove, 1800); });
+    item.querySelector("button").addEventListener("click", remove);
+    box.appendChild(item);
   }
 
   function esc(value = "") {
@@ -246,6 +263,131 @@ const Admin = (() => {
     return /^tutorial_(how_to_order|how_to_sell|contact_seller|delivery)_youtube_(url|id)$/.test(field);
   }
 
+  function notificationHeaders(config) {
+    return config.token ? { Authorization: `Bearer ${config.token}` } : {};
+  }
+
+  async function notificationRequest(config, path, options = {}) {
+    const res = await fetch(`${config.baseUrl}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...notificationHeaders(config),
+        ...(options.headers || {})
+      }
+    });
+    if (!res.ok) {
+      let message = "Notifications could not be loaded.";
+      try { message = (await res.json()).message || message; } catch {}
+      if (res.status === 401 || res.status === 403) {
+        notificationsDisabled = true;
+        clearInterval(notificationPoll);
+      }
+      throw new Error(message);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
+  function relativeTime(value) {
+    const diff = Date.now() - new Date(value).getTime();
+    const minutes = Math.max(Math.floor(diff / 60000), 0);
+    if (minutes < 1) return "Just now";
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  }
+
+  function notificationItem(notification) {
+    return `
+      <button class="notification-item ${notification.is_read ? "" : "unread"}" data-open-notification="${esc(notification.id)}" type="button">
+        <span class="notification-dot"></span>
+        <span><strong>${esc(notification.title)}</strong><small>${esc(notification.message || "")}</small><em>${relativeTime(notification.created_at)}</em></span>
+      </button>`;
+  }
+
+  function setupNotifications(config) {
+    const mount = document.querySelector("[data-notification-bell]");
+    if (!mount) return;
+    notificationsDisabled = false;
+    clearInterval(notificationPoll);
+    if (notificationVisibilityHandler) document.removeEventListener("visibilitychange", notificationVisibilityHandler);
+    if (notificationKeydownHandler) document.removeEventListener("keydown", notificationKeydownHandler);
+    if (notificationOutsideClickHandler) document.removeEventListener("click", notificationOutsideClickHandler);
+    mount.innerHTML = `
+      <div class="notification-widget">
+        <button class="notification-bell" data-notification-toggle type="button" aria-label="Notifications" aria-expanded="false">Bell <span data-notification-count hidden></span></button>
+        <div class="notification-panel" data-notification-panel hidden>
+          <div class="notification-panel-head"><strong>Notifications</strong><button type="button" data-mark-all-read>Mark all as read</button></div>
+          <div data-notification-list>${inlineLoading("Loading notifications...")}</div>
+          <a class="notification-center-link" href="${config.centerUrl}">View all notifications</a>
+        </div>
+      </div>`;
+    const panel = mount.querySelector("[data-notification-panel]");
+    const toggle = mount.querySelector("[data-notification-toggle]");
+    const countNode = mount.querySelector("[data-notification-count]");
+    async function refreshCount() {
+      if (document.hidden || notificationsDisabled) return;
+      try {
+        const result = await notificationRequest(config, "/unread-count");
+        const count = Number(result.count || 0);
+        countNode.hidden = count === 0;
+        countNode.textContent = count > 99 ? "99+" : String(count);
+      } catch {}
+    }
+    async function loadPanel() {
+      const list = mount.querySelector("[data-notification-list]");
+      list.innerHTML = inlineLoading("Loading notifications...");
+      try {
+        const result = await notificationRequest(config, "?limit=6");
+        list.innerHTML = result.items?.length ? result.items.map(notificationItem).join("") : `<p class="muted">No notifications yet.</p>`;
+        list.querySelectorAll("[data-open-notification]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const item = result.items.find((row) => row.id === button.dataset.openNotification);
+            await notificationRequest(config, `/${button.dataset.openNotification}/read`, { method: "PATCH" });
+            refreshCount();
+            if (item?.link_url) location.href = item.link_url;
+          });
+        });
+      } catch (error) {
+        list.innerHTML = `<p class="muted">${esc(error.message)}</p>`;
+      }
+    }
+    toggle.addEventListener("click", async () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) await loadPanel();
+    });
+    mount.querySelector("[data-mark-all-read]").addEventListener("click", async () => {
+      await notificationRequest(config, "/read-all", { method: "PATCH" });
+      toast("Notifications marked as read.");
+      await loadPanel();
+      await refreshCount();
+    });
+    notificationOutsideClickHandler = (event) => {
+      if (!mount.contains(event.target)) {
+        panel.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+      }
+    };
+    notificationKeydownHandler = (event) => {
+      if (event.key === "Escape") {
+        panel.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.focus();
+      }
+    };
+    notificationVisibilityHandler = () => {
+      if (!document.hidden) refreshCount();
+    };
+    document.addEventListener("click", notificationOutsideClickHandler);
+    document.addEventListener("keydown", notificationKeydownHandler);
+    document.addEventListener("visibilitychange", notificationVisibilityHandler);
+    notificationPoll = setInterval(refreshCount, 45000);
+    refreshCount();
+  }
+
   function shell(active) {
     refreshSiteBranding();
     document.body.innerHTML = `
@@ -261,18 +403,24 @@ const Admin = (() => {
           <a class="${active === "marketplaceFeePlans" ? "active" : ""}" href="marketplace-fee-plans.html">Marketplace Fee Plans</a>
           <a class="${active === "marketplacePayments" ? "active" : ""}" href="marketplace-payments.html">Marketplace Payments</a>
           <a class="${active === "marketplaceOrders" ? "active" : ""}" href="marketplace-orders.html">Marketplace Orders</a>
+          <a class="${active === "notifications" ? "active" : ""}" href="notifications.html">Notifications</a>
           <a class="${active === "settings" ? "active" : ""}" href="settings.html">Settings</a>
           <a class="${active === "admins" ? "active" : ""}" href="admins.html">Admins</a>
         </aside>
         <main class="main">
           <div class="top">
             <div><strong data-admin-name>Admin</strong><br><span class="muted">Manage the live website content</span></div>
-            <button class="btn secondary" data-logout type="button">Logout</button>
+            <div class="top-actions"><div data-notification-bell></div><button class="btn secondary" data-logout type="button">Logout</button></div>
           </div>
           <div data-view></div>
         </main>
       </div>`;
     protect();
+    setupNotifications({
+      baseUrl: "/api/admin/notifications",
+      centerUrl: "/admin/notifications.html",
+      token: token()
+    });
   }
 
   async function login() {
@@ -1084,6 +1232,83 @@ const Admin = (() => {
     await load();
   }
 
+  async function notifications() {
+    shell("notifications");
+    const view = document.querySelector("[data-view]");
+    const admin = currentAdmin();
+    view.innerHTML = `
+      <div class="panel">
+        <h2>Notifications</h2>
+        <div class="grid">
+          <input class="field" data-search placeholder="Search notifications">
+          <select class="field" data-status><option value="all">All</option><option value="unread">Unread</option><option value="read">Read</option></select>
+          <select class="field" data-category><option value="">All categories</option><option value="high">High priority</option><option value="urgent">Urgent</option><option value="moderation_required">Moderation</option><option value="new_order">Orders</option><option value="system_announcement">Announcements</option></select>
+        </div>
+        <div class="actions" style="margin-top:14px"><button class="btn secondary" data-read-all type="button">Mark all as read</button><button class="btn danger" data-delete-read type="button">Delete read</button></div>
+      </div>
+      <div data-notification-results></div>
+      <div class="panel">
+        <h2>Send Announcement</h2>
+        <form data-announcement-form>
+          <div class="grid">
+            <label>Recipient<select class="field" name="recipient_type"><option value="all_admins">All admins</option><option value="all_sellers">All sellers</option><option value="seller">Specific seller ID</option></select></label>
+            <label>Specific recipient ID<input class="field" name="recipient_id" placeholder="Optional seller/admin ID"></label>
+            <label>Priority<select class="field" name="priority"><option value="normal">Normal</option><option value="low">Low</option><option value="high">High</option>${admin?.role === "super_admin" ? `<option value="urgent">Urgent</option>` : ""}</select></label>
+            <label>Optional link<input class="field" name="link_url" placeholder="/sell/dashboard.html"></label>
+          </div>
+          <label>Title<input class="field" name="title" required maxlength="160"></label>
+          <label>Message<textarea class="field" name="message" required></textarea></label>
+          <button class="btn" type="submit">Send Announcement</button>
+        </form>
+      </div>`;
+    let page = 1;
+    const config = { baseUrl: "/api/admin/notifications", centerUrl: "/admin/notifications.html", token: token() };
+    async function load() {
+      const target = document.querySelector("[data-notification-results]");
+      target.innerHTML = `<div class="panel">${inlineLoading("Loading notifications...")}</div>`;
+      const params = new URLSearchParams({
+        page,
+        limit: 12,
+        search: document.querySelector("[data-search]").value,
+        status: document.querySelector("[data-status]").value,
+        category: document.querySelector("[data-category]").value
+      });
+      try {
+        const result = await notificationRequest(config, `?${params}`);
+        target.innerHTML = `
+          <div class="notification-center-list">${result.items.map((item) => `
+            <article class="notification-card ${item.is_read ? "" : "unread"}">
+              <div><strong>${esc(item.title)}</strong><p>${esc(item.message || "")}</p><span class="muted">${relativeTime(item.created_at)} | ${esc(item.priority)}</span></div>
+              <div class="actions">${item.link_url ? `<a class="btn secondary" href="${esc(item.link_url)}">Open</a>` : ""}<button class="btn secondary" data-read="${esc(item.id)}" type="button">Read</button><button class="btn danger" data-delete="${esc(item.id)}" type="button">Delete</button></div>
+            </article>`).join("") || `<div class="panel">No notifications found.</div>`}</div>
+          <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= result.totalPages ? "disabled" : ""}>Next</button></div>`;
+        target.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
+        target.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
+        target.querySelectorAll("[data-read]").forEach((button) => button.addEventListener("click", async () => { await notificationRequest(config, `/${button.dataset.read}/read`, { method: "PATCH" }); toast("Notification marked as read."); await load(); }));
+        target.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", async () => { if (!confirm("Delete this notification?")) return; await notificationRequest(config, `/${button.dataset.delete}`, { method: "DELETE" }); toast("Notification deleted."); await load(); }));
+      } catch (error) {
+        target.innerHTML = `<div class="panel">${esc(error.message)}</div>`;
+      }
+    }
+    document.querySelector("[data-search]").addEventListener("input", () => { page = 1; load(); });
+    document.querySelector("[data-status]").addEventListener("change", () => { page = 1; load(); });
+    document.querySelector("[data-category]").addEventListener("change", () => { page = 1; load(); });
+    document.querySelector("[data-read-all]").addEventListener("click", async () => { await notificationRequest(config, "/read-all", { method: "PATCH" }); toast("Notifications marked as read."); await load(); });
+    document.querySelector("[data-delete-read]").addEventListener("click", async () => { if (!confirm("Delete all read notifications?")) return; await notificationRequest(config, "/read", { method: "DELETE" }); toast("Read notifications deleted."); await load(); });
+    document.querySelector("[data-announcement-form]").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!confirm("Send this announcement?")) return;
+      const form = event.currentTarget;
+      await withButtonLoading(form.querySelector("button"), "Sending...", async () => {
+        await notificationRequest(config, "/announcement", { method: "POST", body: JSON.stringify(values(form)) });
+      });
+      toast("Announcement sent.");
+      form.reset();
+      await load();
+    });
+    await load();
+  }
+
   function renderPhoneRows(rows) {
     const body = document.querySelector("[data-phone-rows]");
     if (!body) return;
@@ -1210,5 +1435,5 @@ const Admin = (() => {
     };
   }
 
-  return { login, dashboard, products, categories, carts, marketplaceSellers, marketplaceListings, marketplaceFeePlans, marketplacePayments, marketplaceOrders, settings, admins, withPageLoading };
+  return { login, dashboard, products, categories, carts, marketplaceSellers, marketplaceListings, marketplaceFeePlans, marketplacePayments, marketplaceOrders, notifications, settings, admins, withPageLoading };
 })();

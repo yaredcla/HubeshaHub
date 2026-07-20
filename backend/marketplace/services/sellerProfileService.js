@@ -2,6 +2,7 @@ const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
 const { validateSellerProfile } = require("../validators/sellerProfile");
 const { cloudinary, assertCloudinaryReady } = require("../../config/cloudinary");
+const notificationService = require("./notificationService");
 
 async function getProfile(sellerId) {
   return sellerRepository.findSellerById(sellerId);
@@ -25,6 +26,37 @@ async function updateProfile(sellerId, body) {
     entityId: sellerId,
     metadata: { onboarding_complete: seller.onboarding_complete }
   });
+  if (!before?.onboarding_complete && seller.onboarding_complete) {
+    await notificationService.createMany([
+      {
+        recipientType: "seller",
+        recipientId: sellerId,
+        actorType: "seller",
+        actorId: sellerId,
+        type: "seller_application_submitted",
+        title: "Seller application submitted",
+        message: "Your seller profile was submitted. Habesha Hub admins will review it soon.",
+        linkUrl: "/sell/dashboard.html",
+        entityType: "marketplace_seller",
+        entityId: sellerId,
+        priority: "normal",
+        eventKey: `seller-application-seller-${sellerId}`
+      },
+      {
+        recipientType: "all_admins",
+        actorType: "seller",
+        actorId: sellerId,
+        type: "seller_application_submitted",
+        title: "New seller application",
+        message: `${seller.business_name || seller.full_name || seller.email} submitted a seller profile for review.`,
+        linkUrl: "/admin/marketplace-sellers.html",
+        entityType: "marketplace_seller",
+        entityId: sellerId,
+        priority: "high",
+        eventKey: `seller-application-admin-${sellerId}`
+      }
+    ]);
+  }
   return seller;
 }
 

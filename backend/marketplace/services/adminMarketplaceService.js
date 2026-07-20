@@ -2,6 +2,7 @@ const listingRepository = require("../repositories/listingRepository");
 const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
 const { cloudinary } = require("../../config/cloudinary");
+const notificationService = require("./notificationService");
 
 const sellerStatuses = new Set(["pending", "active", "suspended", "rejected"]);
 
@@ -58,6 +59,35 @@ async function updateSellerStatusForAdmin({ sellerId, sellerStatus, adminNote, a
     entityType: "marketplace_seller",
     entityId: seller.id,
     metadata: { from: current, to: sellerStatus, admin_note: adminNote || "" }
+  });
+
+  const titleByStatus = {
+    active: current === "suspended" ? "Seller account reactivated" : "Seller account approved",
+    rejected: "Seller account rejected",
+    suspended: "Seller account suspended",
+    pending: "Seller account marked pending"
+  };
+  const messageByStatus = {
+    active: current === "suspended"
+      ? "Your Habesha Hub seller account has been reactivated."
+      : "Your Habesha Hub seller account was approved. You can now create marketplace listings.",
+    rejected: `Your Habesha Hub seller application was rejected.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+    suspended: `Your Habesha Hub seller account was suspended.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+    pending: "Your Habesha Hub seller account is pending review."
+  };
+  await notificationService.createNotification({
+    recipientType: "seller",
+    recipientId: seller.id,
+    actorType: admin.role === "super_admin" ? "super_admin" : "admin",
+    actorId: admin.id,
+    type: sellerStatus === "active" ? "seller_approved" : sellerStatus === "rejected" ? "seller_rejected" : "account_updated",
+    title: titleByStatus[sellerStatus],
+    message: messageByStatus[sellerStatus],
+    linkUrl: "/sell/dashboard.html",
+    entityType: "marketplace_seller",
+    entityId: seller.id,
+    priority: ["rejected", "suspended"].includes(sellerStatus) ? "high" : "normal",
+    eventKey: `seller-status-${seller.id}-${sellerStatus}`
   });
 
   return seller;
