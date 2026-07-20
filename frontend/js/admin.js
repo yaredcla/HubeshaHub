@@ -189,6 +189,28 @@ const Admin = (() => {
     }
   }
 
+  function extractYouTubeVideoId(value) {
+    const text = String(value || "").trim();
+    if (!text) return "";
+    if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+    try {
+      const parsed = new URL(text);
+      const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+      if (host === "youtu.be") return parsed.pathname.split("/").filter(Boolean)[0] || "";
+      if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(host)) return "";
+      if (parsed.searchParams.get("v")) return parsed.searchParams.get("v");
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const marker = parts.findIndex((part) => ["embed", "shorts", "live"].includes(part));
+      return marker >= 0 ? parts[marker + 1] || "" : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function isTutorialYouTubeField(field) {
+    return /^tutorial_(how_to_order|how_to_sell|contact_seller|delivery)_youtube_(url|id)$/.test(field);
+  }
+
   function shell(active) {
     document.body.innerHTML = `
       <div class="layout">
@@ -560,11 +582,29 @@ const Admin = (() => {
       "tutorial_video_title", "tutorial_video_description", "tutorial_button_text", "tutorial_video_url", "tutorial_video_enabled",
       "footer_text", "copyright", "quick_links"
     ];
+    const tutorialVideoGroups = [
+      ["how_to_order", "How to Order"],
+      ["how_to_sell", "How to Sell on Habesha Hub"],
+      ["contact_seller", "How to Contact a Seller"],
+      ["delivery", "How Delivery Works"]
+    ];
+    const tutorialVideoFields = [
+      "tutorial_videos_heading", "tutorial_videos_description",
+      ...tutorialVideoGroups.flatMap(([key]) => [
+        `tutorial_${key}_title`,
+        `tutorial_${key}_description`,
+        `tutorial_${key}_youtube_url`,
+        `tutorial_${key}_youtube_id`,
+        `tutorial_${key}_visible`,
+        `tutorial_${key}_order`
+      ])
+    ];
+    const settingInput = (field) => `<label>${field.replaceAll("_", " ")} <${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? "textarea" : "input"} class="field" name="${field}">${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? esc(s[field] || "") + `</textarea>` : ""}</label>`;
     view.innerHTML = `
       <div class="panel">
         <h2>Website Settings</h2>
         <form data-settings>
-          <div class="grid">${fields.map((field) => `<label>${field.replaceAll("_", " ")} <${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? "textarea" : "input"} class="field" name="${field}">${field.includes("description") || field.includes("quick_links") || field.includes("keywords") ? (s[field] || "") + `</textarea>` : ""}</label>`).join("")}</div>
+          <div class="grid">${fields.map(settingInput).join("")}</div>
           <div class="grid" style="margin-top:14px">
             <label>Upload Logo <input class="field" data-upload-target="logo_url" type="file" accept="image/*"></label>
             <label>Upload Favicon <input class="field" data-upload-target="favicon_url" type="file" accept="image/*"></label>
@@ -576,6 +616,27 @@ const Admin = (() => {
           <div class="panel" style="margin-top:14px">
             <h2>Tutorial Link</h2>
             <p class="muted">Set any external tutorial link. It can be YouTube, Cloudinary, TikTok, Telegram, Google Drive, or another valid URL.</p>
+          </div>
+          <div class="panel" style="margin-top:14px">
+            <h2>Homepage Tutorial Videos</h2>
+            <p class="muted">Use YouTube links or 11-character YouTube video IDs. Leave a video ID and URL empty to show the coming-soon placeholder.</p>
+            <div class="grid" style="margin-top:14px">
+              ${["tutorial_videos_heading", "tutorial_videos_description"].map(settingInput).join("")}
+            </div>
+            ${tutorialVideoGroups.map(([key, label]) => `
+              <div class="panel" style="margin-top:14px">
+                <h3>${label}</h3>
+                <div class="grid">
+                  ${[
+                    `tutorial_${key}_title`,
+                    `tutorial_${key}_description`,
+                    `tutorial_${key}_youtube_url`,
+                    `tutorial_${key}_youtube_id`,
+                    `tutorial_${key}_visible`,
+                    `tutorial_${key}_order`
+                  ].map(settingInput).join("")}
+                </div>
+              </div>`).join("")}
           </div>
           <div class="actions" style="margin-top:14px">
             <button class="btn secondary" data-clear-setting="logo_url" type="button">Delete Logo</button>
@@ -604,7 +665,7 @@ const Admin = (() => {
           <table><thead><tr><th>Label</th><th>Number</th><th>Type</th><th>Visible</th><th></th></tr></thead><tbody data-phone-rows></tbody></table>
         </div>
       </div>`;
-    fields.forEach((field) => {
+    [...fields, ...tutorialVideoFields].forEach((field) => {
       const element = document.querySelector(`[name="${field}"]`);
       if (element && element.tagName !== "TEXTAREA") element.value = s[field] || "";
     });
@@ -642,6 +703,11 @@ const Admin = (() => {
             const payload = values(form);
             if (payload.tutorial_video_url && !isValidExternalUrl(payload.tutorial_video_url)) {
               toast("Please enter a valid tutorial link starting with http:// or https://.", "error");
+              return;
+            }
+            const invalidVideoField = Object.entries(payload).find(([field, value]) => isTutorialYouTubeField(field) && value && !extractYouTubeVideoId(value));
+            if (invalidVideoField) {
+              toast(`Please enter a valid YouTube URL or video ID for ${invalidVideoField[0].replaceAll("_", " ")}.`, "error");
               return;
             }
             await request("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });

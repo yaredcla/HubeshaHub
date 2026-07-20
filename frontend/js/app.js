@@ -36,6 +36,44 @@ let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
 const productPreviewStore = new Map();
 const imagePreviewState = { images: [], index: 0, zoom: 1, title: "" };
+const tutorialVideos = [
+  {
+    key: "how-to-order",
+    settingKey: "how_to_order",
+    title: "How to Order",
+    description: "Learn how to browse products, select available options, add items to your cart, and place an order.",
+    youtubeId: "",
+    youtubeUrl: "",
+    order: 1
+  },
+  {
+    key: "how-to-sell",
+    settingKey: "how_to_sell",
+    title: "How to Sell on Habesha Hub",
+    description: "Learn how to create a seller account, upload product photos, complete a listing, and submit it for review.",
+    youtubeId: "",
+    youtubeUrl: "",
+    order: 2
+  },
+  {
+    key: "contact-seller",
+    settingKey: "contact_seller",
+    title: "How to Contact a Seller",
+    description: "Learn how to ask questions, discuss product details, and contact a seller safely.",
+    youtubeId: "",
+    youtubeUrl: "",
+    order: 3
+  },
+  {
+    key: "delivery",
+    settingKey: "delivery",
+    title: "How Delivery Works",
+    description: "Learn how delivery arrangements, order confirmation, and product collection work on Habesha Hub.",
+    youtubeId: "",
+    youtubeUrl: "",
+    order: 4
+  }
+];
 
 function escapeHtml(value = "") {
   return String(value)
@@ -245,6 +283,93 @@ function renderTutorial(targetSelector = null) {
   document.querySelector("[data-tutorial-description]").textContent = video?.description || siteState.tutorial_description || "";
   const frame = document.querySelector("[data-tutorial-video]");
   frame.innerHTML = `<a class="btn tutorial-link-button" href="${safeTutorialUrl}" target="_blank" rel="noopener noreferrer">${buttonText}</a>`;
+}
+
+function extractYouTubeVideoId(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  try {
+    const parsed = new URL(text);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") return parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(host)) return "";
+    if (parsed.searchParams.get("v")) return parsed.searchParams.get("v");
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const marker = parts.findIndex((part) => ["embed", "shorts", "live"].includes(part));
+    return marker >= 0 ? parts[marker + 1] || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function tutorialVideoSettings() {
+  const s = siteState.settings || {};
+  return tutorialVideos
+    .map((video) => {
+      const prefix = `tutorial_${video.settingKey}`;
+      const title = s[`${prefix}_title`] || video.title;
+      const description = s[`${prefix}_description`] || video.description;
+      const youtubeUrl = s[`${prefix}_youtube_url`] || video.youtubeUrl;
+      const youtubeId = extractYouTubeVideoId(s[`${prefix}_youtube_id`] || video.youtubeId || youtubeUrl);
+      const visible = s[`${prefix}_visible`] !== "false";
+      const order = Number(s[`${prefix}_order`] || video.order || 0);
+      return { ...video, title, description, youtubeUrl, youtubeId, visible, order };
+    })
+    .filter((video) => video.visible)
+    .sort((a, b) => a.order - b.order);
+}
+
+function renderTutorialVideos() {
+  const section = document.querySelector("[data-tutorial-videos-section]");
+  if (!section) return;
+  const s = siteState.settings || {};
+  const heading = s.tutorial_videos_heading || "Learn Habesha Hub in Minutes";
+  const description = s.tutorial_videos_description || "Everything you need to know about buying, selling, contacting sellers, and delivery.";
+  document.querySelector("[data-tutorial-videos-heading]").textContent = heading;
+  document.querySelector("[data-tutorial-videos-description]").textContent = description;
+  const grid = document.querySelector("[data-tutorial-video-grid]");
+  const videos = tutorialVideoSettings();
+  grid.innerHTML = videos.map((video) => {
+    const watchUrl = video.youtubeUrl || (video.youtubeId ? `https://www.youtube.com/watch?v=${video.youtubeId}` : "");
+    const embedUrl = video.youtubeId ? `https://www.youtube-nocookie.com/embed/${video.youtubeId}` : "";
+    return `
+      <article class="tutorial-video-card">
+        <div class="tutorial-video-frame">
+          ${embedUrl
+            ? `<iframe src="${escapeHtml(embedUrl)}" title="${escapeHtml(`${video.title} tutorial video`)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
+            : `<div class="tutorial-placeholder">Tutorial video coming soon</div>`}
+        </div>
+        <div class="tutorial-video-body">
+          <h3>${escapeHtml(video.title)}</h3>
+          <p class="muted">${escapeHtml(video.description)}</p>
+          ${embedUrl ? `<a class="tutorial-watch-link" href="${escapeHtml(watchUrl)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` : ""}
+        </div>
+      </article>`;
+  }).join("");
+  renderTutorialSupportCard();
+}
+
+function renderTutorialSupportCard() {
+  const card = document.querySelector("[data-tutorial-support-card]");
+  if (!card) return;
+  const s = siteState.settings || {};
+  const phones = getPhoneNumbers();
+  const links = [
+    ...phones.map((phone) => ({ label: phone.label || "Phone", url: `tel:${phone.phone_number}` })),
+    s.whatsapp_url ? { label: "WhatsApp", url: s.whatsapp_url } : null,
+    s.telegram_url ? { label: "Telegram", url: s.telegram_url } : null,
+    s.email ? { label: "Email", url: `mailto:${s.email}` } : null,
+    { label: "Contact Support", url: "contact.html" }
+  ].filter((link) => link?.url);
+  card.innerHTML = `
+    <div>
+      <h3>Still have questions?</h3>
+      <p class="muted">Contact the Habesha Hub support team and we will help you.</p>
+    </div>
+    <div class="tutorial-support-actions">
+      ${links.map((link, index) => `<a class="btn ${index === 0 ? "" : "secondary"}" href="${escapeHtml(link.url)}"${link.url.startsWith("http") ? ' target="_blank" rel="noopener noreferrer"' : ""}>${escapeHtml(link.label)}</a>`).join("")}
+    </div>`;
 }
 
 function setupCallWidget(cartCode = "") {
@@ -497,6 +622,7 @@ async function initHome() {
   document.querySelector("[data-new-products]").innerHTML = newest.items.map(productCard).join("");
   bindAddButtons([...featured.items, ...newest.items]);
   bindProductImagePreviews([...featured.items, ...newest.items]);
+  renderTutorialVideos();
   renderTutorial();
 }
 

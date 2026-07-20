@@ -31,6 +31,28 @@ function isValidExternalUrl(url) {
   }
 }
 
+function extractYouTubeVideoId(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  try {
+    const parsed = new URL(text);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") return parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(host)) return "";
+    if (parsed.searchParams.get("v")) return parsed.searchParams.get("v");
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const marker = parts.findIndex((part) => ["embed", "shorts", "live"].includes(part));
+    return marker >= 0 ? parts[marker + 1] || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function isTutorialYouTubeSetting(key) {
+  return /^tutorial_(how_to_order|how_to_sell|contact_seller|delivery)_youtube_(url|id)$/.test(key);
+}
+
 async function uniqueSlug(table, base, id) {
   let slug = slugify(base) || "item";
   let candidate = slug;
@@ -82,6 +104,11 @@ router.put("/settings", async (req, res, next) => {
       if (key === "tutorial_video_url" && value && !isValidExternalUrl(value)) {
         return res.status(400).json({
           message: "Please enter a valid tutorial link starting with http:// or https://."
+        });
+      }
+      if (isTutorialYouTubeSetting(key) && value && !extractYouTubeVideoId(value)) {
+        return res.status(400).json({
+          message: "Please enter a valid YouTube video URL or 11-character video ID for tutorial videos."
         });
       }
       await query(
