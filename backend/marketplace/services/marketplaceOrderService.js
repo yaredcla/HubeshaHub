@@ -31,7 +31,7 @@ async function updateSellerOrderStatus({ sellerId, orderId, nextStatus }) {
 }
 
 async function listAdminOrders(query) {
-  return orderRepository.listAdminOrders(query);
+  return orderRepository.listAdminOrders({ search: cleanSearch(query.search), status: cleanSearch(query.status), ...parsePagination(query) });
 }
 
 async function getAdminOrder(orderId) {

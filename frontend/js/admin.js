@@ -946,7 +946,8 @@ const Admin = (() => {
       const search = encodeURIComponent(document.querySelector("[data-search]").value);
       const status = encodeURIComponent(document.querySelector("[data-status]").value);
       const result = await request(`/api/admin/marketplace/orders?page=${page}&limit=12&search=${search}&status=${status}`);
-      document.querySelector("[data-orders]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Seller</th><th>Buyer</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>${result.items.map((order) => `
+      const orders = Array.isArray(result) ? result : (result.items || []);
+      document.querySelector("[data-orders]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Seller</th><th>Buyer</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>${orders.map((order) => `
         <tr>
           <td><strong>${order.cart_code}</strong><br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
           <td>${order.seller_name || ""}<br><span class="muted">${order.seller_email || order.seller_phone_snapshot || ""}</span></td>
@@ -955,7 +956,7 @@ const Admin = (() => {
           <td>${Number(order.total_etb || 0).toLocaleString()} ETB</td>
           <td class="actions"><button class="btn secondary" data-view-order="${order.id}">View</button>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-order="${order.id}">Delete</button>` : ""}</td>
         </tr>`).join("") || `<tr><td colspan="6">No marketplace orders found.</td></tr>`}</tbody></table></div>
-        <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= (result.totalPages || 1) ? "disabled" : ""}>Next</button></div>`;
+        <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page || page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= (result.totalPages || 1) ? "disabled" : ""}>Next</button></div>`;
       document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
       document.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
       document.querySelectorAll("[data-view-order]").forEach((button) => button.onclick = () => viewOrder(button.dataset.viewOrder));

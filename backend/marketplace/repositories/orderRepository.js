@@ -69,23 +69,33 @@ async function updateSellerOrderStatus({ sellerId, orderId, fromStatus, toStatus
   return rows[0];
 }
 
-async function listAdminOrders(filters = {}) {
-  const status = String(filters.status || "").trim();
-  const search = `%${String(filters.search || "").trim()}%`;
-  const { rows } = await query(
+async function listAdminOrders({ search = "", status = "", page, limit, offset } = {}) {
+  const params = [status, `%${search}%`, limit, offset];
+  const where = `o.deleted_at IS NULL
+       AND ($1 = '' OR o.status = $1)
+       AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2)`;
+  const [items, count] = await Promise.all([
+    query(
     `SELECT o.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name, s.email AS seller_email,
       COUNT(i.id)::int AS item_count
      FROM marketplace_orders o
      JOIN marketplace_sellers s ON s.id = o.seller_id
      LEFT JOIN marketplace_order_items i ON i.order_id = o.id
-     WHERE o.deleted_at IS NULL
-       AND ($1 = '' OR o.status = $1)
-       AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2)
+     WHERE ${where}
      GROUP BY o.id, s.business_name, s.full_name, s.email
-     ORDER BY o.created_at DESC LIMIT 200`,
-    [status, search]
-  );
-  return rows;
+     ORDER BY o.created_at DESC LIMIT $3 OFFSET $4`,
+      params
+    ),
+    query(
+      `SELECT COUNT(*)::int AS total
+       FROM marketplace_orders o
+       JOIN marketplace_sellers s ON s.id = o.seller_id
+       WHERE ${where}`,
+      params.slice(0, 2)
+    )
+  ]);
+  const total = count.rows[0]?.total || 0;
+  return { items: items.rows, page, limit, total, totalPages: Math.ceil(total / limit) };
 }
 
 async function getAdminOrder(orderId) {
