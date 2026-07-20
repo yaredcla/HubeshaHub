@@ -110,7 +110,8 @@ async function listAdminListings(filters = {}) {
   const { rows } = await query(`
     SELECT l.*, c.name AS category_name,
       s.email AS seller_email,
-      COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name
+      COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
+      (SELECT image_url FROM marketplace_listing_images image WHERE image.listing_id = l.id ORDER BY sort_order, created_at LIMIT 1) AS main_image_url
     FROM marketplace_listings l
     JOIN marketplace_sellers s ON s.id = l.seller_id
     JOIN categories c ON c.id = l.category_id

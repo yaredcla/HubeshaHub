@@ -144,6 +144,18 @@ table { width: 100%; border-collapse: collapse; min-width: 720px; }
 th, td { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font-size: .82rem; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
 .thumb { width: 64px; height: 52px; border-radius: 8px; object-fit: cover; background: var(--soft); }
+.image-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 800;
+  text-align: center;
+}
 .product-cell { display: flex; align-items: center; gap: 12px; min-width: 280px; }
 .toast {
   position: fixed;

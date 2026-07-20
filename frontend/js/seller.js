@@ -1,4 +1,47 @@
 const SellerPortal = (() => {
+  let siteBranding = { settings: {} };
+  let siteBrandingPromise = null;
+
+  function setFavicon(url) {
+    let link = document.querySelector("link[rel='icon']");
+    if (!url) return;
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    const separator = url.includes("?") ? "&" : "?";
+    link.href = `${url}${separator}v=${Date.now()}`;
+  }
+
+  async function loadSiteBranding() {
+    if (!siteBrandingPromise) {
+      siteBrandingPromise = fetch("/api/site")
+        .then((res) => res.ok ? res.json() : { settings: {} })
+        .catch(() => ({ settings: {} }));
+    }
+    siteBranding = await siteBrandingPromise;
+    return siteBranding;
+  }
+
+  function applySiteBranding() {
+    const settings = siteBranding.settings || {};
+    const siteName = settings.website_name || "Habesha Hub";
+    setFavicon(settings.favicon_url);
+    document.querySelectorAll("[data-seller-site-name]").forEach((node) => {
+      node.textContent = siteName;
+    });
+    document.querySelectorAll("[data-seller-logo]").forEach((node) => {
+      node.innerHTML = settings.logo_url
+        ? `<img src="${esc(settings.logo_url)}" alt="${esc(siteName)}">`
+        : "";
+    });
+  }
+
+  function refreshSiteBranding() {
+    loadSiteBranding().then(applySiteBranding).catch(() => {});
+  }
+
   function getErrorMessage(payload, fallback = "Request failed") {
     if (!payload) return fallback;
     if (typeof payload === "string") return payload;
@@ -188,7 +231,7 @@ const SellerPortal = (() => {
       <div class="topbar"><div class="container"><span>Habesha Hub Seller Center</span><span>Marketplace tools for Ethiopian sellers</span></div></div>
       <header class="site-header">
         <nav class="container nav">
-          <a class="brand" href="/index.html"><span>Habesha Hub</span></a>
+          <a class="brand" href="/index.html"><span data-seller-logo></span><span data-seller-site-name>Habesha Hub</span></a>
           <div class="nav-links">
             <a href="/index.html">Home</a>
             <a href="/marketplace.html">Marketplace</a>
@@ -220,11 +263,12 @@ const SellerPortal = (() => {
       </div>
       <footer class="site-footer">
         <div class="container footer-grid">
-          <div><strong>Habesha Hub</strong><p class="muted">A trusted marketplace for sellers and customers in Ethiopia.</p></div>
+          <div><strong data-seller-site-name>Habesha Hub</strong><p class="muted">A trusted marketplace for sellers and customers in Ethiopia.</p></div>
           <div class="footer-links"><a href="/marketplace.html">Marketplace</a><a href="/contact.html">Contact</a><a href="/sell/dashboard.html">Seller Center</a></div>
         </div>
       </footer>`;
     document.querySelector("[data-logout]")?.addEventListener("click", logout);
+    refreshSiteBranding();
   }
 
   async function requireSeller() {
@@ -237,6 +281,7 @@ const SellerPortal = (() => {
   }
 
   async function login() {
+    refreshSiteBranding();
     const errorCode = new URLSearchParams(location.search).get("error");
     const errorBox = document.querySelector("[data-login-error]");
     if (errorBox && errorCode) {

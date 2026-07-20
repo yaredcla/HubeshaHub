@@ -56,8 +56,17 @@ button, input, textarea { font: inherit; }
   gap: 24px;
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 900;
   color: var(--brand-dark);
+}
+.brand img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  border-radius: 8px;
 }
 .nav-links {
   display: flex;
