@@ -185,6 +185,19 @@ const SellerPortal = (() => {
 
   function shell(active, seller, content) {
     document.body.innerHTML = `
+      <div class="topbar"><div class="container"><span>Habesha Hub Seller Center</span><span>Marketplace tools for Ethiopian sellers</span></div></div>
+      <header class="site-header">
+        <nav class="container nav">
+          <a class="brand" href="/index.html"><span>Habesha Hub</span></a>
+          <div class="nav-links">
+            <a href="/index.html">Home</a>
+            <a href="/marketplace.html">Marketplace</a>
+            <a href="/products.html">Products</a>
+            <a href="/cart.html">Cart</a>
+            <a class="active" href="/sell/dashboard.html">Seller</a>
+          </div>
+        </nav>
+      </header>
       <div class="seller-layout">
         <aside class="seller-sidebar">
           <h1>Habesha Hub Seller</h1>
@@ -204,7 +217,13 @@ const SellerPortal = (() => {
           </div>
           ${content}
         </main>
-      </div>`;
+      </div>
+      <footer class="site-footer">
+        <div class="container footer-grid">
+          <div><strong>Habesha Hub</strong><p class="muted">A trusted marketplace for sellers and customers in Ethiopia.</p></div>
+          <div class="footer-links"><a href="/marketplace.html">Marketplace</a><a href="/contact.html">Contact</a><a href="/sell/dashboard.html">Seller Center</a></div>
+        </div>
+      </footer>`;
     document.querySelector("[data-logout]")?.addEventListener("click", logout);
   }
 
