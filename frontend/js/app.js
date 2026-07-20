@@ -311,10 +311,11 @@ function tutorialVideoSettings() {
       const title = s[`${prefix}_title`] || video.title;
       const description = s[`${prefix}_description`] || video.description;
       const youtubeUrl = s[`${prefix}_youtube_url`] || video.youtubeUrl;
-      const youtubeId = extractYouTubeVideoId(s[`${prefix}_youtube_id`] || video.youtubeId || youtubeUrl);
+      const configuredId = s[`${prefix}_youtube_id`] || video.youtubeId;
+      const youtubeId = extractYouTubeVideoId(configuredId) || extractYouTubeVideoId(youtubeUrl);
       const visible = s[`${prefix}_visible`] !== "false";
       const order = Number(s[`${prefix}_order`] || video.order || 0);
-      return { ...video, title, description, youtubeUrl, youtubeId, visible, order };
+      return { ...video, title, description, youtubeUrl, configuredId, youtubeId, visible, order };
     })
     .filter((video) => video.visible)
     .sort((a, b) => a.order - b.order);
@@ -333,6 +334,15 @@ function renderTutorialVideos() {
   grid.innerHTML = videos.map((video) => {
     const watchUrl = video.youtubeUrl || (video.youtubeId ? `https://www.youtube.com/watch?v=${video.youtubeId}` : "");
     const embedUrl = video.youtubeId ? `https://www.youtube-nocookie.com/embed/${video.youtubeId}` : "";
+    if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+      console.info("Tutorial video embed", {
+        key: video.key,
+        configuredUrl: video.youtubeUrl,
+        configuredId: video.configuredId,
+        extractedVideoId: video.youtubeId,
+        embedUrl
+      });
+    }
     return `
       <article class="tutorial-video-card">
         <div class="tutorial-video-frame">

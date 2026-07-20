@@ -33,14 +33,17 @@ if (!process.env.JWT_SECRET) {
 }
 
 app.use(helmet({
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "https:"],
+      imgSrc: ["'self'", "data:", "https:", "https://i.ytimg.com", "https://i9.ytimg.com", "https://www.gstatic.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      scriptSrc: ["'self'"],
-      connectSrc: ["'self'"]
+      scriptSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://www.gstatic.com"],
+      connectSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
+      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
+      childSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"]
     }
   }
 }));

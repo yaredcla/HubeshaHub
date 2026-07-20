@@ -620,6 +620,7 @@ const Admin = (() => {
           <div class="panel" style="margin-top:14px">
             <h2>Homepage Tutorial Videos</h2>
             <p class="muted">Use YouTube links or 11-character YouTube video IDs. Leave a video ID and URL empty to show the coming-soon placeholder.</p>
+            <p class="muted">If a valid video still shows blocked playback, enable embedding in YouTube Studio or use another video.</p>
             <div class="grid" style="margin-top:14px">
               ${["tutorial_videos_heading", "tutorial_videos_description"].map(settingInput).join("")}
             </div>
