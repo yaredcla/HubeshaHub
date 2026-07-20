@@ -11,12 +11,7 @@ function cleanUrl(value) {
   const url = String(value || "").trim();
   if (!url) return "";
   if (url.startsWith("/") && !url.startsWith("//")) return url.slice(0, 500);
-  try {
-    const parsed = new URL(url);
-    return ["http:", "https:"].includes(parsed.protocol) ? url.slice(0, 500) : "";
-  } catch {
-    return "";
-  }
+  return "";
 }
 
 function normalizeId(value) {
@@ -211,7 +206,7 @@ async function createAnnouncement({ admin, body }) {
   const recipientType = cleanText(body.recipient_type || "all_admins", 40);
   const linkUrl = cleanUrl(body.link_url);
   if (body.link_url && !linkUrl) {
-    throw Object.assign(new Error("Announcement link must be a safe http(s) URL or an internal path."), { status: 400 });
+    throw Object.assign(new Error("Announcement link must be a safe internal application path."), { status: 400 });
   }
   if (body.priority === "urgent" && admin.role !== "super_admin") {
     throw Object.assign(new Error("Only Super Admin can send urgent announcements."), { status: 403 });

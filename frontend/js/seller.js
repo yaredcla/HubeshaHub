@@ -6,6 +6,7 @@ const SellerPortal = (() => {
   let notificationKeydownHandler = null;
   let notificationOutsideClickHandler = null;
   let notificationsDisabled = false;
+  const shownNotificationIds = new Set();
 
   function setFavicon(url) {
     let link = document.querySelector("link[rel='icon']");
@@ -94,7 +95,7 @@ const SellerPortal = (() => {
     return res.status === 204 ? null : res.json();
   }
 
-  function toast(message, type = "success") {
+  function showPopup({ title = "Habesha Hub", message = "", type = "info", priority = "normal", actions = [], onDismiss = null } = {}) {
     let box = document.querySelector(".toast-stack");
     if (!box) {
       box = document.createElement("div");
@@ -103,20 +104,44 @@ const SellerPortal = (() => {
       box.setAttribute("aria-atomic", "false");
       document.body.appendChild(box);
     }
-    const duplicate = [...box.querySelectorAll(".toast")].find((node) => node.dataset.message === message);
+    const key = `${title}:${message}`;
+    const duplicate = [...box.querySelectorAll(".toast")].find((node) => node.dataset.message === key);
     if (duplicate) return;
     const item = document.createElement("div");
     item.className = `toast ${type}`;
-    item.dataset.message = message;
+    item.dataset.message = key;
     item.tabIndex = 0;
-    item.innerHTML = `<span>${esc(message)}</span><button type="button" aria-label="Dismiss notification">x</button>`;
-    const remove = () => item.remove();
-    let timer = setTimeout(remove, type === "error" ? 5200 : 3200);
+    item.innerHTML = `
+      <div class="toast-content">
+        <strong class="toast-title">${esc(title)}</strong>
+        ${message ? `<span class="toast-message">${esc(message)}</span>` : ""}
+        ${actions.length ? `<div class="toast-actions">${actions.map((action, index) => `<button type="button" data-popup-action="${index}">${esc(action.label)}</button>`).join("")}</div>` : ""}
+      </div>
+      <button class="toast-close" type="button" aria-label="Dismiss notification">x</button>`;
+    const remove = () => {
+      item.remove();
+      if (typeof onDismiss === "function") onDismiss();
+    };
+    const sticky = ["high", "urgent"].includes(priority) || type === "error";
+    let timer = sticky ? null : setTimeout(remove, 6200);
     item.addEventListener("mouseenter", () => clearTimeout(timer));
     item.addEventListener("focusin", () => clearTimeout(timer));
-    item.addEventListener("mouseleave", () => { timer = setTimeout(remove, 1800); });
-    item.querySelector("button").addEventListener("click", remove);
+    item.addEventListener("mouseleave", () => { if (!sticky) timer = setTimeout(remove, 2200); });
+    item.querySelector(".toast-close").addEventListener("click", remove);
+    item.querySelectorAll("[data-popup-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const action = actions[Number(button.dataset.popupAction)];
+        if (typeof action?.onClick === "function") action.onClick();
+        else if (action?.href) location.href = action.href;
+        remove();
+      });
+    });
     box.appendChild(item);
+  }
+
+  function toast(message, type = "success") {
+    const titles = { success: "Success", error: "Error", warning: "Warning", info: "Habesha Hub" };
+    showPopup({ title: titles[type] || "Habesha Hub", message, type });
   }
 
   function values(form) {
@@ -311,6 +336,25 @@ const SellerPortal = (() => {
         countNode.textContent = count > 99 ? "99+" : String(count);
       } catch {}
     }
+    async function refreshPopups() {
+      if (document.hidden || notificationsDisabled) return;
+      try {
+        const result = await notificationRequest("?status=unread&limit=6");
+        for (const item of result.items || []) {
+          if (shownNotificationIds.has(item.id)) continue;
+          shownNotificationIds.add(item.id);
+          showPopup({
+            title: item.title,
+            message: item.message || "",
+            type: item.priority === "urgent" ? "warning" : "info",
+            priority: item.priority || "normal",
+            actions: item.link_url ? [{ label: "Open", href: item.link_url }] : [],
+            onDismiss: () => refreshCount()
+          });
+          notificationRequest(`/${item.id}/read`, { method: "PATCH" }).then(refreshCount).catch(() => {});
+        }
+      } catch {}
+    }
     async function loadPanel() {
       const list = mount.querySelector("[data-notification-list]");
       list.innerHTML = `<div class="muted">Loading notifications...</div>`;
@@ -355,13 +399,20 @@ const SellerPortal = (() => {
       }
     };
     notificationVisibilityHandler = () => {
-      if (!document.hidden) refreshCount();
+      if (!document.hidden) {
+        refreshCount();
+        refreshPopups();
+      }
     };
     document.addEventListener("click", notificationOutsideClickHandler);
     document.addEventListener("keydown", notificationKeydownHandler);
     document.addEventListener("visibilitychange", notificationVisibilityHandler);
-    notificationPoll = setInterval(refreshCount, 45000);
+    notificationPoll = setInterval(() => {
+      refreshCount();
+      refreshPopups();
+    }, 45000);
     refreshCount();
+    refreshPopups();
   }
 
   function shell(active, seller, content) {

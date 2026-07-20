@@ -124,6 +124,35 @@ router.get("/notifications/unread-count", async (req, res, next) => {
   }
 });
 
+router.get("/notifications/pending-summary", async (req, res, next) => {
+  try {
+    const [sellers, listings] = await Promise.all([
+      query(
+        `SELECT COUNT(*)::int AS count
+         FROM marketplace_sellers
+         WHERE seller_status = 'pending'
+           AND onboarding_complete = TRUE
+           AND deleted_at IS NULL`
+      ),
+      query(
+        `SELECT COUNT(*)::int AS count
+         FROM marketplace_listings
+         WHERE status = 'pending_review'
+           AND deleted_at IS NULL`
+      )
+    ]);
+    const pendingSellers = Number(sellers.rows[0]?.count || 0);
+    const pendingListings = Number(listings.rows[0]?.count || 0);
+    res.json({
+      pendingSellers,
+      pendingListings,
+      totalPending: pendingSellers + pendingListings
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.patch("/notifications/read-all", async (req, res, next) => {
   try {
     res.json(await notificationService.markAllRead(adminNotificationOwner(req)));

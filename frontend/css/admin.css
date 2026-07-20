@@ -160,8 +160,8 @@ th { font-size: .82rem; text-transform: uppercase; color: var(--muted); letter-s
 .toast-stack {
   position: fixed;
   right: 18px;
-  bottom: 18px;
-  z-index: 50;
+  top: 18px;
+  z-index: 220;
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 36px));
@@ -183,6 +183,16 @@ th { font-size: .82rem; text-transform: uppercase; color: var(--muted); letter-s
 .toast.warning { background: #8a5b00; }
 .toast.info { background: #20506f; }
 .toast button { border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 900; }
+.toast-content { display: grid; gap: 5px; min-width: 0; }
+.toast-title { line-height: 1.2; }
+.toast-message { line-height: 1.35; overflow-wrap: anywhere; }
+.toast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.toast-actions button {
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.18);
+}
+.toast-close { flex: 0 0 auto; }
 .top-actions { display: flex; align-items: center; gap: 10px; }
 .notification-widget { position: relative; }
 .notification-bell {
