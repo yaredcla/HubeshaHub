@@ -32,9 +32,13 @@ async function assertCategory(categoryId) {
 }
 
 function validationError(fields) {
-  const error = new Error("Listing is incomplete");
+  const errors = Object.entries(fields).map(([field, message]) => ({ field, message }));
+  const error = new Error("Listing incomplete");
   error.status = 400;
+  error.code = "LISTING_INCOMPLETE";
+  error.publicError = "Please complete the missing listing details and try again.";
   error.fields = fields;
+  error.errors = errors;
   return error;
 }
 
@@ -182,11 +186,11 @@ async function submitForReview(sellerId, listingId) {
   if (!["draft", "rejected"].includes(listing.status)) fields.status = "Only draft or rejected listings can be submitted.";
   if (!listing.title) fields.title = "Title is required.";
   if (!listing.description) fields.description = "Description is required.";
-  if (!listing.category_id || !(await categoryRepository.findEnabledMarketplaceCategory(listing.category_id))) fields.category_id = "Valid marketplace category is required.";
-  if (Number(listing.price_etb) <= 0) fields.price_etb = "Price must be positive.";
-  if (Number(listing.stock_quantity) < 0) fields.stock_quantity = "Stock must be 0 or higher.";
+  if (!listing.category_id || !(await categoryRepository.findEnabledMarketplaceCategory(listing.category_id))) fields.category_id = "Category is required.";
+  if (Number(listing.price_etb) <= 0) fields.price_etb = "Price is required.";
+  if (Number(listing.stock_quantity) < 0) fields.stock_quantity = "Stock is required.";
   if (!listing.location) fields.location = "Location is required.";
-  if (!listing.images?.length) fields.images = "At least one image is required.";
+  if (!listing.images?.length) fields.images = "Primary image is required.";
   if (Object.keys(fields).length) throw validationError(fields);
   const updated = await listingRepository.submitForReview(sellerId, listingId);
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "seller_submitted_listing_for_review", entityType: "marketplace_listing", entityId: listingId, metadata: {} });

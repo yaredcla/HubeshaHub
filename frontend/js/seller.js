@@ -5,6 +5,10 @@ const SellerPortal = (() => {
     if (typeof payload.message === "string") return payload.message;
     if (typeof payload.error === "string") return payload.error;
     if (payload.error && typeof payload.error.message === "string") return payload.error.message;
+    if (Array.isArray(payload.errors)) {
+      const first = payload.errors.find((error) => error?.message);
+      if (first) return first.message;
+    }
     if (payload.errors && typeof payload.errors === "object") {
       const first = Object.values(payload.errors).find(Boolean);
       if (typeof first === "string") return first;
@@ -66,6 +70,63 @@ const SellerPortal = (() => {
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#39;");
+  }
+
+  function setButtonLoading(button, isLoading, loadingText = "Loading...") {
+    if (!button) return;
+    if (isLoading) {
+      button.dataset.originalText = button.textContent;
+      button.disabled = true;
+      button.innerHTML = `<span class="button-spinner"></span>${esc(loadingText)}`;
+    } else {
+      button.disabled = false;
+      button.textContent = button.dataset.originalText || button.textContent;
+      delete button.dataset.originalText;
+    }
+  }
+
+  function clearFieldErrors(scope = document) {
+    scope.querySelectorAll(".field.invalid").forEach((field) => field.classList.remove("invalid"));
+    scope.querySelectorAll(".field-error").forEach((node) => node.remove());
+    scope.querySelector("[data-form-errors]")?.remove();
+  }
+
+  function getPayloadErrors(error) {
+    const payload = error?.payload || {};
+    if (Array.isArray(payload.errors)) return payload.errors;
+    if (payload.fields && typeof payload.fields === "object") return Object.entries(payload.fields).map(([field, message]) => ({ field, message }));
+    return [];
+  }
+
+  function cssEscape(value) {
+    return globalThis.CSS?.escape ? CSS.escape(value) : String(value).replace(/["\\]/g, "\\$&");
+  }
+
+  function showFieldErrors(form, error) {
+    clearFieldErrors(document);
+    const errors = getPayloadErrors(error);
+    if (!errors.length) return false;
+    const summary = document.createElement("div");
+    summary.className = "form-error-summary";
+    summary.setAttribute("data-form-errors", "");
+    summary.innerHTML = `<strong>Please fix these details:</strong><ul>${errors.map((item) => `<li>${esc(item.message)}</li>`).join("")}</ul>`;
+    form.prepend(summary);
+    let firstTarget = null;
+    errors.forEach(({ field, message }) => {
+      const target = form.querySelector(`[name="${cssEscape(field)}"]`) || document.querySelector(`[data-field-group="${cssEscape(field)}"]`);
+      if (!target) return;
+      target.classList?.add("invalid");
+      const note = document.createElement("div");
+      note.className = "field-error";
+      note.textContent = message;
+      target.insertAdjacentElement ? target.insertAdjacentElement("afterend", note) : target.appendChild(note);
+      if (!firstTarget) firstTarget = target;
+    });
+    if (firstTarget) {
+      firstTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof firstTarget.focus === "function" && !firstTarget.hasAttribute("data-field-group")) firstTarget.focus({ preventScroll: true });
+    }
+    return true;
   }
 
   function orderItemImage(item) {
@@ -294,28 +355,54 @@ const SellerPortal = (() => {
         <button class="btn" type="submit">Save Draft</button>
         ${id ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
       </form>
-      ${id ? `<div class="panel"><h3>Images</h3><input class="field" data-images type="file" accept="image/*" multiple><button class="btn secondary" data-upload-images>Upload Images</button><div class="grid">${(listing.images || []).map((image) => `<div><img src="${esc(image.url)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button class="btn danger" data-delete-image="${image.id}">Remove</button></div>`).join("")}</div></div>
+      ${id ? `<div class="panel" data-field-group="images" tabindex="-1"><h3>Images</h3><input class="field" data-images type="file" accept="image/*" multiple><button class="btn secondary" data-upload-images type="button">Upload Images</button><div class="grid">${(listing.images || []).map((image) => `<div><img src="${esc(image.url)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button class="btn danger" data-delete-image="${image.id}">Remove</button></div>`).join("")}</div></div>
       <div class="panel"><h3>Variants</h3><form data-variant-form class="grid"><input class="field" name="label" placeholder="Variant label"><input class="field" name="sku" placeholder="SKU"><input class="field" name="price_adjustment_etb" type="number" step="0.01" value="0"><input class="field" name="stock_quantity" type="number" value="0"><button class="btn secondary">Add Variant</button></form><div>${(listing.variants || []).map((variant) => `<p>${esc(variant.label)} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity} <button class="btn danger" data-delete-variant="${variant.id}">Remove</button></p>`).join("")}</div></div>` : ""}`);
     const form = document.querySelector("[data-listing-form]");
     form.condition.value = listing?.condition || "new";
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      clearFieldErrors(document);
+      setButtonLoading(button, true, "Saving...");
       try {
         const saved = await request(id ? `/api/marketplace/seller/listings/${id}` : "/api/marketplace/seller/listings", { method: id ? "PATCH" : "POST", body: JSON.stringify(values(form)) });
         toast("Listing saved.");
         if (!id) location.href = `edit-listing.html?id=${saved.id}`;
-      } catch (error) { toast(error.message, "error"); }
+      } catch (error) {
+        if (!showFieldErrors(form, error)) toast(error.message, "error");
+      } finally {
+        setButtonLoading(button, false);
+      }
     });
     document.querySelector("[data-upload-images]")?.addEventListener("click", async () => {
       const input = document.querySelector("[data-images]");
+      const button = document.querySelector("[data-upload-images]");
       const data = new FormData();
       [...input.files].forEach((file) => data.append("images", file));
-      const res = await fetch(`/api/marketplace/seller/listings/${id}/images`, { method: "POST", body: data, credentials: "include" });
-      if (!res.ok) return toast((await res.json()).message || "Upload failed", "error");
-      location.reload();
+      setButtonLoading(button, true, "Uploading...");
+      try {
+        const res = await fetch(`/api/marketplace/seller/listings/${id}/images`, { method: "POST", body: data, credentials: "include" });
+        if (!res.ok) return toast((await res.json()).message || "Upload failed", "error");
+        toast("Images uploaded.");
+        location.reload();
+      } catch (error) {
+        toast(error.message || "Upload failed", "error");
+      } finally {
+        setButtonLoading(button, false);
+      }
     });
-    document.querySelector("[data-submit-review]")?.addEventListener("click", async () => {
-      try { await request(`/api/marketplace/seller/listings/${id}/submit-review`, { method: "POST", body: "{}" }); toast("Submitted for review."); location.href = "listings.html"; } catch (error) { toast(error.message, "error"); }
+    document.querySelector("[data-submit-review]")?.addEventListener("click", async (event) => {
+      clearFieldErrors(document);
+      setButtonLoading(event.currentTarget, true, "Submitting...");
+      try {
+        await request(`/api/marketplace/seller/listings/${id}/submit-review`, { method: "POST", body: "{}" });
+        toast("Submitted for review.");
+        location.href = "listings.html";
+      } catch (error) {
+        if (!showFieldErrors(form, error)) toast(error.message, "error");
+      } finally {
+        setButtonLoading(event.currentTarget, false);
+      }
     });
     document.querySelectorAll("[data-delete-image]").forEach((button) => button.addEventListener("click", async () => {
       if (!confirm("Remove this listing image?")) return;
