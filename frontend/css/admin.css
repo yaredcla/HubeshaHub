@@ -1,20 +1,26 @@
 :root {
-  --ink: #201b14;
-  --muted: #74695b;
-  --line: #e7d9bc;
-  --paper: #fffdf7;
-  --soft: #fbf4e2;
-  --brand: #078342;
-  --brand-dark: #045f31;
-  --gold: #f0b323;
-  --red: #c62828;
-  --danger: #b42318;
+  --ink: #17211c;
+  --muted: #66736c;
+  --line: rgba(23, 33, 28, 0.08);
+  --paper: #ffffff;
+  --soft: #f2fbf4;
+  --brand: #0f7138;
+  --brand-dark: #0d5b31;
+  --gold: #e2a51a;
+  --red: #c6413a;
+  --danger: #c6413a;
+  --bg: #f7f8f6;
+  --radius: 14px;
+  --shadow: 0 18px 48px rgba(23, 33, 28, 0.10);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   color: var(--ink);
-  background: linear-gradient(180deg, #fbf4e2, #fffdf7);
+  background:
+    radial-gradient(circle at top right, rgba(226, 165, 26, 0.10), transparent 28rem),
+    linear-gradient(180deg, #ffffff 0, var(--bg) 32rem),
+    var(--bg);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 button, input, select, textarea { font: inherit; }
@@ -205,4 +211,141 @@ th { font-size: .82rem; text-transform: uppercase; color: var(--muted); letter-s
 .field:focus {
   outline: 3px solid rgba(240, 179, 35, 0.26);
   border-color: var(--gold);
+}
+
+/* Production dashboard refresh */
+.layout {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+.sidebar {
+  background:
+    linear-gradient(180deg, rgba(13, 91, 49, 0.96), rgba(15, 113, 56, 0.92)),
+    radial-gradient(circle at top left, rgba(226, 165, 26, 0.25), transparent 18rem);
+  box-shadow: 18px 0 44px rgba(23, 33, 28, 0.10);
+}
+.sidebar a {
+  border-radius: 12px;
+  transition: background 180ms ease, transform 180ms ease;
+}
+.sidebar a.active,
+.sidebar a:hover {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateX(2px);
+}
+.main {
+  max-width: 1420px;
+  width: 100%;
+}
+.top {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: var(--shadow);
+}
+.panel,
+.stat,
+.login-card {
+  border-radius: var(--radius);
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+.panel h2,
+.panel h3 {
+  margin-top: 0;
+}
+.stat {
+  background: linear-gradient(180deg, #fff, #fbfdfb);
+}
+.stat strong {
+  color: var(--brand-dark);
+}
+.field {
+  min-height: 46px;
+  border-radius: 12px;
+  background: #fff;
+}
+.btn {
+  min-height: 42px;
+  border-radius: 999px;
+  box-shadow: 0 10px 22px rgba(15, 113, 56, 0.14);
+}
+.btn.secondary {
+  box-shadow: none;
+}
+.btn.secondary:hover {
+  background: var(--soft);
+}
+.status-pill {
+  border: 1px solid rgba(226, 165, 26, 0.20);
+}
+.table-wrap {
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: #fff;
+}
+table {
+  min-width: 820px;
+}
+th {
+  background: #f8faf8;
+}
+td {
+  background: #fff;
+}
+tr:hover td {
+  background: #fbfdfb;
+}
+.inline-loading {
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, #eef3ee 25%, #f8faf7 37%, #eef3ee 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+@keyframes shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar {
+    position: static;
+    height: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 6px;
+  }
+  .sidebar h1 {
+    grid-column: 1 / -1;
+    margin-bottom: 10px;
+  }
+  .sidebar a {
+    margin: 0;
+    min-height: 40px;
+  }
+  .main { padding: 14px; }
+  .top { align-items: start; flex-direction: column; }
+}
+@media (max-width: 640px) {
+  .table-wrap table,
+  .table-wrap thead,
+  .table-wrap tbody,
+  .table-wrap th,
+  .table-wrap td,
+  .table-wrap tr {
+    display: block;
+    min-width: 0;
+  }
+  .table-wrap thead { display: none; }
+  .table-wrap tr {
+    margin: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 20px rgba(23, 33, 28, 0.06);
+  }
+  .table-wrap td {
+    padding: 8px 0;
+    border: 0;
+  }
 }
