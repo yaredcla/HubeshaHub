@@ -17,7 +17,7 @@ This app does not create a backend, database, or admin dashboard. It consumes th
 - Local cart persistence with AsyncStorage
 - Add to cart, update quantity, remove cart items
 - Submit cart to the existing backend
-- Display generated Cart ID after submission
+- Display generated order reference after submission
 - Contact screen with phone numbers and social links from `/api/site`
 - Loading states, error states, and toast messages
 

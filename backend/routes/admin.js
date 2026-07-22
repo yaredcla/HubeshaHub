@@ -299,7 +299,7 @@ router.delete("/carts/:id", requireSuperAdmin, async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const cart = await client.query("SELECT id, cart_code FROM carts WHERE id::text = $1 OR cart_code = $1", [req.params.id]);
+    const cart = await client.query("SELECT id, cart_code, public_reference FROM carts WHERE id::text = $1 OR cart_code = $1 OR public_reference = $1", [req.params.id]);
     if (!cart.rows[0]) {
       await client.query("ROLLBACK");
       return res.status(404).json({ message: "Cart not found." });

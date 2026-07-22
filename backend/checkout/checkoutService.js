@@ -60,7 +60,8 @@ function logCartValidation({ payload, buyer, fields, firstPartyInput, marketplac
 }
 
 function makeCode(prefix) {
-  return `${prefix}-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  const digits = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  return `${prefix}-${new Date().getFullYear()}-${digits}`;
 }
 
 async function uniqueCode(client, table, prefix) {
@@ -69,7 +70,28 @@ async function uniqueCode(client, table, prefix) {
     const exists = await client.query(`SELECT 1 FROM ${table} WHERE cart_code = $1`, [code]);
     if (exists.rowCount === 0) return code;
   }
-  throw new Error("Could not generate unique Cart ID.");
+  throw new Error("Could not generate unique order reference.");
+}
+
+async function uniquePublicReference(client, table, prefix) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = makeCode(prefix);
+    const exists = await client.query(`SELECT 1 FROM ${table} WHERE LOWER(public_reference) = LOWER($1) OR LOWER(cart_code) = LOWER($1)`, [code]);
+    if (exists.rowCount === 0) return code;
+  }
+  throw new Error("Could not generate unique public order reference.");
+}
+
+async function uniqueParentReference(client) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = makeCode("HH");
+    const [carts, orders] = await Promise.all([
+      client.query("SELECT 1 FROM carts WHERE LOWER(public_reference) = LOWER($1) OR LOWER(cart_code) = LOWER($1)", [code]),
+      client.query("SELECT 1 FROM marketplace_orders WHERE LOWER(public_reference) = LOWER($1) OR LOWER(parent_public_reference) = LOWER($1) OR LOWER(cart_code) = LOWER($1)", [code])
+    ]);
+    if (carts.rowCount === 0 && orders.rowCount === 0) return code;
+  }
+  throw new Error("Could not generate unique parent order reference.");
 }
 
 function validateBuyer(body) {
@@ -213,14 +235,15 @@ async function submitMixedCart(body) {
 
     const orders = [];
     const notificationPayloads = [];
+    const parentReference = await uniqueParentReference(client);
     if (firstParty.length) {
       const total = firstParty.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-      const code = await uniqueCode(client, "carts", "HH");
-      const cart = await client.query("INSERT INTO carts (cart_code, customer_name, customer_phone, note, total) VALUES ($1,$2,$3,$4,$5) RETURNING *", [code, buyer.buyer_name, buyer.buyer_phone, buyer.buyer_note, total]);
+      const code = `${parentReference}-HH`;
+      const cart = await client.query("INSERT INTO carts (cart_code, public_reference, customer_name, customer_phone, note, total) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [code, code, buyer.buyer_name, buyer.buyer_phone, buyer.buyer_note, total]);
       for (const item of firstParty) {
         await client.query("INSERT INTO cart_items (cart_id, product_id, variant_id, product_name, variant_label, unit_price, quantity) VALUES ($1,$2,$3,$4,$5,$6,$7)", [cart.rows[0].id, item.product.id, item.variant?.id || null, item.product.name, item.variantLabel, item.unitPrice, item.quantity]);
       }
-      orders.push({ source: "habesha_hub", cart_code: code, seller_name: "Habesha Hub", seller_phone: "", total_etb: total, items: firstParty.map((item) => ({ title: item.product.name, quantity: item.quantity })) });
+      orders.push({ source: "habesha_hub", cart_code: code, public_reference: code, parent_public_reference: parentReference, seller_name: "Habesha Hub", seller_phone: "", total_etb: total, items: firstParty.map((item) => ({ title: item.product.name, quantity: item.quantity, unit_price_etb: item.unitPrice, subtotal_etb: item.unitPrice * item.quantity })) });
     }
 
     const orderGroupId = crypto.randomUUID();
@@ -230,14 +253,16 @@ async function submitMixedCart(body) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
+    let sellerIndex = 0;
     for (const [sellerId, group] of groups) {
+      sellerIndex += 1;
       const total = group.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-      const code = await uniqueCode(client, "marketplace_orders", "MKT");
+      const code = `${parentReference}-S${sellerIndex}`;
       const first = group[0].listing;
       const order = await client.query(
-        `INSERT INTO marketplace_orders (cart_code, seller_id, buyer_name, buyer_phone, buyer_note, total_etb, source, client_submission_id, order_group_id, sold_by_snapshot, seller_phone_snapshot)
-         VALUES ($1,$2,$3,$4,$5,$6,'marketplace',$7,$8,$9,$10) RETURNING *`,
-        [code, sellerId, buyer.buyer_name, buyer.buyer_phone, buyer.buyer_note, total, buyer.client_submission_id, orderGroupId, first.seller_name, first.seller_phone || ""]
+        `INSERT INTO marketplace_orders (cart_code, public_reference, parent_public_reference, seller_id, buyer_name, buyer_phone, buyer_note, total_etb, source, client_submission_id, order_group_id, sold_by_snapshot, seller_phone_snapshot)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'marketplace',$9,$10,$11,$12) RETURNING *`,
+        [code, code, parentReference, sellerId, buyer.buyer_name, buyer.buyer_phone, buyer.buyer_note, total, buyer.client_submission_id, orderGroupId, first.seller_name, first.seller_phone || ""]
       );
       for (const item of group) {
         await client.query(
@@ -246,7 +271,7 @@ async function submitMixedCart(body) {
           [order.rows[0].id, item.listing.id, item.variant?.id || null, item.listing.title, item.listing.listing_image_url || "", item.variantLabel, item.unitPrice, item.quantity, item.unitPrice * item.quantity]
         );
       }
-      orders.push({ source: "marketplace", cart_code: code, seller_id: sellerId, seller_name: first.seller_name, seller_phone: first.seller_phone || "", total_etb: total, items: group.map((item) => ({ title: item.listing.title, quantity: item.quantity })) });
+      orders.push({ source: "marketplace", cart_code: code, public_reference: code, parent_public_reference: parentReference, seller_id: sellerId, seller_name: first.seller_name, seller_phone: first.seller_phone || "", total_etb: total, items: group.map((item) => ({ title: item.listing.title, quantity: item.quantity, unit_price_etb: item.unitPrice, subtotal_etb: item.unitPrice * item.quantity })) });
       notificationPayloads.push(
         {
           recipientType: "seller",
@@ -276,7 +301,7 @@ async function submitMixedCart(body) {
       );
     }
 
-    const response = { message: "Your order request was submitted successfully. Each seller has a separate Cart ID.", orders };
+    const response = { message: "Your order request was submitted successfully. Keep your main order reference for support.", order_reference: parentReference, parent_public_reference: parentReference, orders };
     await client.query("INSERT INTO marketplace_checkout_submissions (client_submission_id, buyer_phone, response) VALUES ($1,$2,$3)", [buyer.client_submission_id, buyer.buyer_phone, response]);
     await client.query("COMMIT");
     await notificationService.createMany(notificationPayloads);

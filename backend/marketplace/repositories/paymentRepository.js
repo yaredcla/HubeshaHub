@@ -74,7 +74,7 @@ async function createPendingBatchPayment({ sellerId, listingIds, feePlan, refere
     }
     const invalidListing = listingRows.rows.find((listing) => {
       const deleted = "deleted_at" in listing && listing.deleted_at;
-      return listing.seller_id !== sellerId || deleted || !["approved_for_payment", "expired"].includes(listing.status);
+      return listing.seller_id !== sellerId || deleted || !["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status) || listing.payment_status === "paid";
     });
     if (invalidListing) {
       throw Object.assign(new Error("One or more listings are not eligible for payment."), { status: 409 });
@@ -116,6 +116,17 @@ async function createPendingBatchPayment({ sellerId, listingIds, feePlan, refere
         [batch.id, listingId, amount]
       );
     }
+    await client.query(
+      `UPDATE marketplace_listings
+       SET payment_status = 'pending',
+         payment_transaction_reference = $2,
+         payment_fee_amount_etb = $3,
+         payment_currency = 'ETB',
+         updated_at = NOW()
+       WHERE id = ANY($1::uuid[])
+         AND payment_status <> 'paid'`,
+      [uniqueIds, reference, amount]
+    );
     await client.query("COMMIT");
     return { ...batch, listings: listingRows.rows };
   } catch (error) {
@@ -126,7 +137,7 @@ async function createPendingBatchPayment({ sellerId, listingIds, feePlan, refere
   }
 }
 
-async function findReusablePendingBatch({ sellerId, listingIds, feePlanId, maxAgeMinutes = 15 }) {
+async function findReusablePendingBatch({ sellerId, listingIds }) {
   const uniqueIds = [...new Set((listingIds || []).map(String).filter(Boolean))].sort();
   if (!uniqueIds.length) return null;
   const { rows } = await query(
@@ -134,15 +145,13 @@ async function findReusablePendingBatch({ sellerId, listingIds, feePlanId, maxAg
      FROM marketplace_listing_payment_batches batch
      JOIN marketplace_listing_payment_batch_items item ON item.batch_id = batch.id
      WHERE batch.seller_id = $1
-       AND batch.fee_plan_id = $2
        AND batch.payment_status = 'pending'
        AND batch.checkout_url <> ''
-       AND batch.created_at >= NOW() - ($4::int * INTERVAL '1 minute')
      GROUP BY batch.id
-     HAVING array_agg(item.listing_id::text ORDER BY item.listing_id::text) = $3::text[]
+     HAVING array_agg(item.listing_id::text ORDER BY item.listing_id::text) = $2::text[]
      ORDER BY batch.created_at DESC
      LIMIT 1`,
-    [sellerId, feePlanId, uniqueIds, maxAgeMinutes]
+    [sellerId, uniqueIds]
   );
   return rows[0];
 }
@@ -199,7 +208,7 @@ async function processSuccessfulBatchPayment(reference, verification) {
        FOR UPDATE OF l`,
       [batch.id]
     );
-    const invalid = listingRows.rows.find((listing) => !["approved_for_payment", "expired"].includes(listing.status) || listing.deleted_at);
+    const invalid = listingRows.rows.find((listing) => !["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status) || listing.deleted_at);
     if (invalid) {
       await client.query(
         `UPDATE marketplace_listing_payment_batches
@@ -212,7 +221,6 @@ async function processSuccessfulBatchPayment(reference, verification) {
       return { batch, published: false, reason: "One or more listings are no longer approved for payment." };
     }
 
-    const publishedAt = new Date();
     await client.query(
       `UPDATE marketplace_listing_payment_batches
        SET payment_status = 'successful', verified_at = NOW(), processed_at = NOW(), publication_processed_at = NOW(),
@@ -222,16 +230,21 @@ async function processSuccessfulBatchPayment(reference, verification) {
     );
     await client.query(
       `UPDATE marketplace_listings l
-       SET status = 'published',
-         published_at = $1,
-         expires_at = $1::timestamptz + ($2::int * INTERVAL '1 day'),
-         is_featured = $3,
-         featured_until = CASE WHEN $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
+       SET status = CASE WHEN l.status = 'approved_for_payment' THEN 'published' ELSE 'ready_for_submission' END,
+         published_at = CASE WHEN l.status = 'approved_for_payment' THEN $1 ELSE l.published_at END,
+         expires_at = CASE WHEN l.status = 'approved_for_payment' THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE l.expires_at END,
+         is_featured = CASE WHEN l.status = 'approved_for_payment' THEN $3 ELSE l.is_featured END,
+         featured_until = CASE WHEN l.status = 'approved_for_payment' AND $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
+         payment_status = 'paid',
+         payment_transaction_reference = $5,
+         payment_fee_amount_etb = item.amount_etb,
+         payment_currency = $6,
+         payment_verified_at = NOW(),
          last_paid_at = NOW(),
          updated_at = NOW()
        FROM marketplace_listing_payment_batch_items item
        WHERE item.listing_id = l.id AND item.batch_id = $4`,
-      [publishedAt, batch.duration_days, batch.is_featured_plan, batch.id]
+      [new Date(), batch.duration_days, batch.is_featured_plan, batch.id, reference, verification.currency]
     );
     await client.query("COMMIT");
     return { batch, published: true, publishedCount: listingRows.rows.length };
@@ -244,14 +257,38 @@ async function processSuccessfulBatchPayment(reference, verification) {
 }
 
 async function markBatchFailed(reference, verification, status = "failed") {
-  const { rows } = await query(
-    `UPDATE marketplace_listing_payment_batches
-     SET payment_status = CASE WHEN payment_status = 'successful' THEN payment_status ELSE $1 END,
-       provider_status = $2, provider_response = $3, failure_reason = $4, updated_at = NOW()
-     WHERE transaction_reference = $5 RETURNING *`,
-    [status, verification.providerStatus || status, verification.providerResponse || {}, verification.failureReason || "", reference]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `UPDATE marketplace_listing_payment_batches
+       SET payment_status = CASE WHEN payment_status = 'successful' THEN payment_status ELSE $1 END,
+         provider_status = $2, provider_response = $3, failure_reason = $4, updated_at = NOW()
+       WHERE transaction_reference = $5 RETURNING *`,
+      [status, verification.providerStatus || status, verification.providerResponse || {}, verification.failureReason || "", reference]
+    );
+    const batch = rows[0];
+    if (batch && batch.payment_status !== "successful") {
+      await client.query(
+        `UPDATE marketplace_listings l
+         SET payment_status = $1,
+           payment_transaction_reference = $2,
+           updated_at = NOW()
+         FROM marketplace_listing_payment_batch_items item
+         WHERE item.batch_id = $3
+           AND item.listing_id = l.id
+           AND l.payment_status <> 'paid'`,
+        [status, reference, batch.id]
+      );
+    }
+    await client.query("COMMIT");
+    return batch;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function findPaymentByReference(reference) {
@@ -370,12 +407,32 @@ async function getAdminBatchPayment(id) {
 }
 
 async function createPendingPayment({ sellerId, listingId, feePlanId, amountEtb, reference, paymentType = "initial" }) {
-  const { rows } = await query(
-    `INSERT INTO marketplace_listing_payments (seller_id, listing_id, fee_plan_id, amount_etb, payment_provider, transaction_reference, payment_status, payment_type)
-     VALUES ($1, $2, $3, $4, 'chapa', $5, 'pending', $6) RETURNING *`,
-    [sellerId, listingId, feePlanId, amountEtb, reference, paymentType]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `INSERT INTO marketplace_listing_payments (seller_id, listing_id, fee_plan_id, amount_etb, payment_provider, transaction_reference, payment_status, payment_type)
+       VALUES ($1, $2, $3, $4, 'chapa', $5, 'pending', $6) RETURNING *`,
+      [sellerId, listingId, feePlanId, amountEtb, reference, paymentType]
+    );
+    await client.query(
+      `UPDATE marketplace_listings
+       SET payment_status = 'pending',
+         payment_transaction_reference = $2,
+         payment_fee_amount_etb = $3,
+         payment_currency = 'ETB',
+         updated_at = NOW()
+       WHERE id = $1 AND payment_status <> 'paid'`,
+      [listingId, reference, amountEtb]
+    );
+    await client.query("COMMIT");
+    return rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function hasSuccessfulPaymentForListing(listingId) {
@@ -417,7 +474,7 @@ async function processSuccessfulPayment(reference, verification) {
       return { payment, listing, alreadyProcessed: true };
     }
 
-    if (!["approved_for_payment", "expired"].includes(listing.status)) {
+    if (!["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status)) {
       await client.query(
         `UPDATE marketplace_listing_payments SET payment_status = 'failed', provider_status = $1, provider_response = $2, failure_reason = $3, updated_at = NOW()
          WHERE id = $4`,
@@ -427,7 +484,6 @@ async function processSuccessfulPayment(reference, verification) {
       return { payment, listing, published: false, reason: "Listing is not approved for payment." };
     }
 
-    const publishedAt = new Date();
     await client.query(
       `UPDATE marketplace_listing_payments
        SET payment_status = 'successful', verified_at = NOW(), processed_at = NOW(), publication_processed_at = NOW(),
@@ -437,11 +493,21 @@ async function processSuccessfulPayment(reference, verification) {
     );
     const updatedListing = await client.query(
       `UPDATE marketplace_listings
-       SET status = 'published', published_at = $1, expires_at = $1::timestamptz + ($2::int * INTERVAL '1 day'),
-         is_featured = $3, featured_until = CASE WHEN $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
-         payment_id = $4, last_paid_at = NOW(), updated_at = NOW()
-       WHERE id = $5 RETURNING *`,
-      [publishedAt, payment.duration_days, payment.is_featured_plan, payment.id, payment.listing_id]
+       SET status = CASE WHEN status = 'approved_for_payment' THEN 'published' ELSE 'ready_for_submission' END,
+         published_at = CASE WHEN status = 'approved_for_payment' THEN $1 ELSE published_at END,
+         expires_at = CASE WHEN status = 'approved_for_payment' THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE expires_at END,
+         is_featured = CASE WHEN status = 'approved_for_payment' THEN $3 ELSE is_featured END,
+         featured_until = CASE WHEN status = 'approved_for_payment' AND $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
+         payment_id = $4,
+         payment_status = 'paid',
+         payment_transaction_reference = $6,
+         payment_fee_amount_etb = pay.amount_etb,
+         payment_currency = $7,
+         payment_verified_at = NOW(),
+         last_paid_at = NOW(), updated_at = NOW()
+       FROM marketplace_listing_payments pay
+       WHERE marketplace_listings.id = $5 AND pay.id = $4 RETURNING marketplace_listings.*`,
+      [new Date(), payment.duration_days, payment.is_featured_plan, payment.id, payment.listing_id, reference, verification.currency]
     );
     await client.query("COMMIT");
     return { payment, listing: updatedListing.rows[0], published: true };
@@ -454,14 +520,35 @@ async function processSuccessfulPayment(reference, verification) {
 }
 
 async function markPaymentFailed(reference, verification, status = "failed") {
-  const { rows } = await query(
-    `UPDATE marketplace_listing_payments
-     SET payment_status = CASE WHEN payment_status = 'successful' THEN payment_status ELSE $1 END,
-       provider_status = $2, provider_response = $3, failure_reason = $4, updated_at = NOW()
-     WHERE transaction_reference = $5 RETURNING *`,
-    [status, verification.providerStatus || status, verification.providerResponse || {}, verification.failureReason || "", reference]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `UPDATE marketplace_listing_payments
+       SET payment_status = CASE WHEN payment_status = 'successful' THEN payment_status ELSE $1 END,
+         provider_status = $2, provider_response = $3, failure_reason = $4, updated_at = NOW()
+       WHERE transaction_reference = $5 RETURNING *`,
+      [status, verification.providerStatus || status, verification.providerResponse || {}, verification.failureReason || "", reference]
+    );
+    const payment = rows[0];
+    if (payment && payment.payment_status !== "successful") {
+      await client.query(
+        `UPDATE marketplace_listings
+         SET payment_status = $1,
+           payment_transaction_reference = $2,
+           updated_at = NOW()
+         WHERE id = $3 AND payment_status <> 'paid'`,
+        [status, reference, payment.listing_id]
+      );
+    }
+    await client.query("COMMIT");
+    return payment;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function recordWebhookEvent({ fingerprint, reference, signatureValid, payload }) {

@@ -16,18 +16,7 @@ const publicListingSelect = `
       FROM marketplace_listing_images image
       WHERE image.listing_id = l.id
     ), '[]') AS images,
-    COALESCE((
-      SELECT json_agg(json_build_object(
-        'id', variant.id,
-        'label', variant.label,
-        'sku', variant.sku,
-        'price_adjustment_etb', variant.price_adjustment_etb,
-        'stock_quantity', variant.stock_quantity,
-        'is_active', variant.is_active
-      ) ORDER BY variant.created_at)
-      FROM marketplace_listing_variants variant
-      WHERE variant.listing_id = l.id AND variant.is_active = TRUE
-    ), '[]') AS variants
+    '[]'::json AS variants
   FROM marketplace_listings l
   JOIN marketplace_sellers s ON s.id = l.seller_id
   JOIN categories c ON c.id = l.category_id
@@ -160,8 +149,7 @@ async function getSellerListing(sellerId, listingId) {
     `SELECT l.*, c.name AS category_name,
       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
-      COALESCE((SELECT json_agg(json_build_object('id', variant.id, 'label', variant.label, 'sku', variant.sku, 'price_adjustment_etb', variant.price_adjustment_etb, 'stock_quantity', variant.stock_quantity, 'is_active', variant.is_active) ORDER BY variant.created_at)
-        FROM marketplace_listing_variants variant WHERE variant.listing_id = l.id), '[]') AS variants
+      '[]'::json AS variants
      FROM marketplace_listings l
      JOIN categories c ON c.id = l.category_id
      WHERE l.id = $1 AND l.seller_id = $2 AND l.deleted_at IS NULL
@@ -193,7 +181,7 @@ async function updateSellerListing(sellerId, listingId, data, slug) {
     `UPDATE marketplace_listings
      SET category_id = $1, title = $2, slug = $3, description = $4, condition = $5,
        price_etb = $6, stock_quantity = $7, location = $8, brand = $9, updated_at = NOW()
-     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
+     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected', 'ready_for_submission') AND deleted_at IS NULL
      RETURNING *`,
     [data.category_id, data.title, slug, data.description, data.condition, data.price_etb, data.stock_quantity, data.location, data.brand, listingId, sellerId]
   );
@@ -202,8 +190,8 @@ async function updateSellerListing(sellerId, listingId, data, slug) {
 
 async function deleteSellerListing(sellerId, listingId) {
   const listing = await getSellerListing(sellerId, listingId);
-  if (!listing || !["draft", "rejected"].includes(listing.status)) return null;
-  await query("DELETE FROM marketplace_listings WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND deleted_at IS NULL", [listingId, sellerId]);
+  if (!listing || !["draft", "rejected"].includes(listing.status) || listing.payment_status === "paid") return null;
+  await query("DELETE FROM marketplace_listings WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND payment_status <> 'paid' AND deleted_at IS NULL", [listingId, sellerId]);
   return listing;
 }
 
@@ -276,7 +264,7 @@ async function submitForReview(sellerId, listingId) {
        submitted_for_review_at = NOW(),
        rejection_reason = '',
        updated_at = NOW()
-     WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
+     WHERE id = $1 AND seller_id = $2 AND status IN ('ready_for_submission', 'rejected') AND payment_status = 'paid' AND deleted_at IS NULL
      RETURNING *`,
     [listingId, sellerId]
   );
@@ -290,8 +278,7 @@ async function getAdminListing(id) {
       COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
-      COALESCE((SELECT json_agg(json_build_object('id', variant.id, 'label', variant.label, 'sku', variant.sku, 'price_adjustment_etb', variant.price_adjustment_etb, 'stock_quantity', variant.stock_quantity, 'is_active', variant.is_active) ORDER BY variant.created_at)
-        FROM marketplace_listing_variants variant WHERE variant.listing_id = l.id), '[]') AS variants
+      '[]'::json AS variants
      FROM marketplace_listings l
      JOIN marketplace_sellers s ON s.id = l.seller_id
      JOIN categories c ON c.id = l.category_id

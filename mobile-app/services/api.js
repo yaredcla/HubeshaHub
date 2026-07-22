@@ -27,7 +27,7 @@ function apiUrl(path) {
   return `${API_BASE_URL}${path}`;
 }
 
-async function request(path, options = {}) {
+export async function apiRequest(path, options = {}) {
   const url = apiUrl(path);
   let response;
 
@@ -35,7 +35,7 @@ async function request(path, options = {}) {
     response = await fetch(url, {
       ...options,
       headers: {
-        "Content-Type": "application/json",
+        ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...(options.headers || {})
       }
     });
@@ -47,7 +47,11 @@ async function request(path, options = {}) {
       apiBaseUrl: API_BASE_URL
     };
     console.error("API request failed", details);
-    throw new Error(`Network error: ${details.message}\nURL: ${url}\nAPI base URL: ${API_BASE_URL}`);
+    const requestError = new Error(`Network error: ${details.message}\nURL: ${url}\nAPI base URL: ${API_BASE_URL}`);
+    requestError.status = "NETWORK_ERROR";
+    requestError.url = url;
+    requestError.apiBaseUrl = API_BASE_URL;
+    throw requestError;
   }
 
   if (!response.ok) {
@@ -65,12 +69,18 @@ async function request(path, options = {}) {
       apiBaseUrl: API_BASE_URL
     };
     console.error("API request failed", details);
-    throw new Error(`HTTP ${response.status}: ${message}\nURL: ${url}\nAPI base URL: ${API_BASE_URL}`);
+    const requestError = new Error(`HTTP ${response.status}: ${message}\nURL: ${url}\nAPI base URL: ${API_BASE_URL}`);
+    requestError.status = response.status;
+    requestError.url = url;
+    requestError.apiBaseUrl = API_BASE_URL;
+    throw requestError;
   }
 
   if (response.status === 204) return null;
   return response.json();
 }
+
+const request = apiRequest;
 
 async function getAllProducts(filters = {}) {
   const limit = 48;

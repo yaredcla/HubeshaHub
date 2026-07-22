@@ -1,13 +1,13 @@
 const { query } = require("../../config/db");
 
 const publicSellerFields = `
-  id, google_sub, email, full_name, profile_image_url, profile_image_public_id, phone_number, whatsapp_number,
+  id, google_sub, email, full_name, profile_image_url, profile_image_public_id, phone_number, whatsapp_number, telegram_number,
   business_name, business_description, location, seller_status, onboarding_complete,
   terms_accepted_at, onboarding_completed_at, status_admin_note, status_changed_at,
   status_changed_by_admin_id, deleted_at, deleted_by_admin_id, deletion_note, created_at, updated_at, last_login_at
 `;
 const adminSellerFields = `
-  s.id, s.google_sub, s.email, s.full_name, s.profile_image_url, s.profile_image_public_id, s.phone_number, s.whatsapp_number,
+  s.id, s.google_sub, s.email, s.full_name, s.profile_image_url, s.profile_image_public_id, s.phone_number, s.whatsapp_number, s.telegram_number,
   s.business_name, s.business_description, s.location, s.seller_status, s.onboarding_complete,
   s.terms_accepted_at, s.onboarding_completed_at, s.status_admin_note, s.status_changed_at,
   s.status_changed_by_admin_id, s.deleted_at, s.deleted_by_admin_id, s.deletion_note, s.created_at, s.updated_at, s.last_login_at
@@ -70,7 +70,8 @@ async function updateSellerProfile(sellerId, data) {
     `UPDATE marketplace_sellers
      SET full_name = $1,
        phone_number = $2,
-       whatsapp_number = $3,
+       telegram_number = $3,
+       whatsapp_number = CASE WHEN whatsapp_number = '' THEN $3 ELSE whatsapp_number END,
        business_name = $4,
        business_description = $5,
        location = $6,
@@ -83,7 +84,7 @@ async function updateSellerProfile(sellerId, data) {
     [
       data.full_name,
       data.phone_number,
-      data.whatsapp_number,
+      data.telegram_number,
       data.business_name,
       data.business_description,
       data.location,
@@ -99,7 +100,7 @@ async function getSellerDashboardSummary(sellerId) {
     query(
       `SELECT
         COUNT(*)::int AS listing_count,
-        COUNT(*) FILTER (WHERE status IN ('draft', 'pending_review', 'approved_for_payment', 'payment_pending'))::int AS pending_listings_count,
+        COUNT(*) FILTER (WHERE status IN ('draft', 'ready_for_submission', 'pending_review', 'approved_for_payment', 'payment_pending', 'rejected'))::int AS pending_listings_count,
         COUNT(*) FILTER (WHERE status = 'published')::int AS published_listings_count
        FROM marketplace_listings
        WHERE seller_id = $1

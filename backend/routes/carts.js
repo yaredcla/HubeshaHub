@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const { query, pool } = require("../config/db");
 const { requireAuth } = require("../middleware/auth");
 
@@ -6,8 +7,8 @@ const router = express.Router();
 const statuses = new Set(["pending", "confirmed", "completed", "cancelled"]);
 
 function makeCartCode() {
-  const token = Math.random().toString(36).slice(2, 7).toUpperCase();
-  return `CART-${new Date().getFullYear()}-${token}`;
+  const digits = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  return `HH-${new Date().getFullYear()}-${digits}`;
 }
 
 router.post("/", async (req, res, next) => {
@@ -69,16 +70,16 @@ router.post("/", async (req, res, next) => {
 
     let cartCode = makeCartCode();
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      const exists = await client.query("SELECT 1 FROM carts WHERE cart_code = $1", [cartCode]);
+      const exists = await client.query("SELECT 1 FROM carts WHERE LOWER(cart_code) = LOWER($1) OR LOWER(public_reference) = LOWER($1)", [cartCode]);
       if (exists.rowCount === 0) break;
       cartCode = makeCartCode();
     }
 
     const { rows } = await client.query(
-      `INSERT INTO carts (cart_code, customer_name, customer_phone, note, total)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO carts (cart_code, public_reference, customer_name, customer_phone, note, total)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
-      [cartCode, customerName.trim(), customerPhone.trim(), note.trim(), total]
+      [cartCode, cartCode, customerName.trim(), customerPhone.trim(), note.trim(), total]
     );
 
     for (const item of normalizedItems) {
@@ -92,7 +93,7 @@ router.post("/", async (req, res, next) => {
     await client.query("COMMIT");
     res.status(201).json({
       cart: rows[0],
-      message: "Your request has been received. Please call us using either our Ethio Telecom or Safaricom phone number and provide your Cart ID."
+      message: "Your request has been received. Please call us using either our Ethio Telecom or Safaricom phone number and provide your order reference."
     });
   } catch (error) {
     await client.query("ROLLBACK");
@@ -107,7 +108,7 @@ router.get("/", requireAuth, async (req, res, next) => {
     const search = `%${(req.query.search || "").trim()}%`;
     const { rows } = await query(
       `SELECT * FROM carts
-       WHERE $1 = '%%' OR cart_code ILIKE $1 OR customer_name ILIKE $1 OR customer_phone ILIKE $1
+       WHERE $1 = '%%' OR cart_code ILIKE $1 OR public_reference ILIKE $1 OR customer_name ILIKE $1 OR customer_phone ILIKE $1
        ORDER BY created_at DESC`,
       [search]
     );
@@ -120,7 +121,7 @@ router.get("/", requireAuth, async (req, res, next) => {
 router.get("/:id", requireAuth, async (req, res, next) => {
   try {
     const [cart, items] = await Promise.all([
-      query("SELECT * FROM carts WHERE id::text = $1 OR cart_code = $1", [req.params.id]),
+      query("SELECT * FROM carts WHERE id::text = $1 OR cart_code = $1 OR public_reference = $1", [req.params.id]),
       query(
         `SELECT ci.*,
           p.slug AS product_slug,
@@ -136,7 +137,7 @@ router.get("/:id", requireAuth, async (req, res, next) => {
          FROM cart_items ci
          LEFT JOIN products p ON p.id = ci.product_id
          LEFT JOIN categories c ON c.id = p.category_id
-         WHERE ci.cart_id = (SELECT id FROM carts WHERE id::text = $1 OR cart_code = $1)
+         WHERE ci.cart_id = (SELECT id FROM carts WHERE id::text = $1 OR cart_code = $1 OR public_reference = $1)
          ORDER BY ci.created_at`,
         [req.params.id]
       )

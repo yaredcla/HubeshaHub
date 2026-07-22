@@ -21,6 +21,8 @@ export default function CartScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const toast = useToast();
+  const submittedOrders = result?.orders || [];
+  const mainOrderReference = result?.order_reference || result?.parent_public_reference || submittedOrders[0]?.parent_public_reference || "";
 
   async function loadPhones() {
     setPhonesLoading(true);
@@ -101,7 +103,12 @@ export default function CartScreen() {
             {result ? (
               <View style={styles.success}>
                 <Text style={styles.successText}>{result.message}</Text>
-                {(result.orders || []).map((order) => <Text key={order.cart_code} style={styles.cartId}>{order.cart_code} {order.source === "marketplace" ? `- ${order.seller_name || "Seller"}` : "- Habesha Hub"}</Text>)}
+                {mainOrderReference ? <Text style={styles.cartId}>Main order reference: {mainOrderReference}</Text> : null}
+                {submittedOrders.map((order) => {
+                  const reference = order.public_reference || order.cart_code;
+                  const sellerLabel = order.source === "marketplace" ? `Sold by ${order.seller_name || "Seller"}` : "Sold by Habesha Hub";
+                  return <Text key={reference} style={styles.groupReference}>{reference} - {sellerLabel}</Text>;
+                })}
               </View>
             ) : null}
           </View>
@@ -130,7 +137,7 @@ export default function CartScreen() {
             <TextInput value={customerPhone} onChangeText={setCustomerPhone} placeholder="Phone number" keyboardType="phone-pad" style={styles.input} />
             <TextInput value={note} onChangeText={setNote} placeholder="Notes" multiline style={[styles.input, styles.note]} />
             <Button title="Submit Cart" loading={submitting} disabled={!items.length} onPress={submit} />
-            <Text style={styles.help}>After submitting, call the admin using Ethio Telecom or Safaricom and provide your Cart ID.</Text>
+            <Text style={styles.help}>After submitting, call the admin using Ethio Telecom or Safaricom and provide your order reference.</Text>
           </View>
           )}
         />
@@ -140,8 +147,8 @@ export default function CartScreen() {
         <Modal visible={callOpen} transparent animationType="fade" onRequestClose={() => setCallOpen(false)}>
           <Pressable style={styles.modalBackdrop} onPress={() => setCallOpen(false)}>
             <Pressable style={styles.callPanel} onPress={() => {}}>
-              <Text style={styles.formTitle}>Call us with your Cart ID</Text>
-              <Text style={styles.help}>{result?.orders?.length ? `Your Cart IDs are ${result.orders.map((order) => order.cart_code).join(", ")}.` : "Submit your cart first, then provide the generated Cart ID."}</Text>
+              <Text style={styles.formTitle}>Call us with your order reference</Text>
+              <Text style={styles.help}>{mainOrderReference ? `Your main order reference is ${mainOrderReference}.` : "Submit your cart first, then provide the generated order reference."}</Text>
               {phonesLoading ? <Text style={styles.help}>Loading phone numbers...</Text> : phones.length ? phones.map((phone) => (
                 <Button key={phone.id || phone.label} title={`${phone.label}: ${phone.phone_number}`} variant="secondary" onPress={() => Linking.openURL(`tel:${phone.phone_number}`)} />
               )) : <Text style={styles.help}>Phone numbers are not available yet.</Text>}
@@ -162,6 +169,7 @@ const styles = StyleSheet.create({
   total: { color: colors.green, fontSize: 18, fontWeight: "900" },
   success: { padding: 14, borderRadius: 12, backgroundColor: "#e7f4df", borderColor: colors.green, borderWidth: 1 },
   cartId: { color: colors.greenDark, fontSize: 20, fontWeight: "900" },
+  groupReference: { color: colors.ink, fontWeight: "800" },
   successText: { color: colors.ink, marginTop: 4 },
   empty: { textAlign: "center", color: colors.muted, fontWeight: "800", marginVertical: 20 },
   item: { flexDirection: "row", gap: 12, padding: 12, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: "#eadfca", ...shadow },

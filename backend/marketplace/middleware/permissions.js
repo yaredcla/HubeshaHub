@@ -1,7 +1,21 @@
 const { requireAuth, requireSuperAdmin } = require("../../middleware/auth");
 const { isAdmin } = require("../utils/permissions");
+const { getSellerFromMobileToken } = require("../auth/sellerSession");
 
-function requireSellerAuth(req, res, next) {
+async function requireSellerAuth(req, res, next) {
+  const authHeader = req.get("authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    try {
+      const seller = await getSellerFromMobileToken(authHeader.slice(7));
+      if (seller?.id) {
+        req.seller = seller;
+        req.user = seller;
+        return next();
+      }
+    } catch {
+      return res.status(401).json({ message: "Seller authentication required." });
+    }
+  }
   if (!req.isAuthenticated?.() || !req.user?.id) {
     return res.status(401).json({ message: "Seller authentication required." });
   }

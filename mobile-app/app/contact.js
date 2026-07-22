@@ -54,7 +54,7 @@ export default function ContactScreen() {
         refreshControl={<RefreshControl refreshing={refreshing && !loading} onRefresh={() => load()} tintColor={colors.green} />}
       >
         <Text style={styles.title}>Contact Us</Text>
-        <Text style={styles.subtitle}>Call us to confirm your Cart ID, availability, and pickup details.</Text>
+        <Text style={styles.subtitle}>Call us to confirm your order reference, availability, and pickup details.</Text>
 
         <View style={styles.card}>
           {phoneNumbers.map((phone) => (

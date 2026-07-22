@@ -35,7 +35,7 @@ const orderItemDetailsSelect = `
 
 async function listSellerOrders({ sellerId, search = "", status = "", page, limit, offset }) {
   const params = [sellerId, `%${search}%`, status, limit, offset];
-  const where = `o.seller_id = $1 AND o.deleted_at IS NULL AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2) AND ($3 = '' OR o.status = $3)`;
+  const where = `o.seller_id = $1 AND o.deleted_at IS NULL AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.public_reference ILIKE $2 OR o.parent_public_reference ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2) AND ($3 = '' OR o.status = $3)`;
   const [items, count] = await Promise.all([
     query(`SELECT o.*, COUNT(i.id)::int AS item_count FROM marketplace_orders o LEFT JOIN marketplace_order_items i ON i.order_id = o.id WHERE ${where} GROUP BY o.id ORDER BY o.created_at DESC LIMIT $4 OFFSET $5`, params),
     query(`SELECT COUNT(*)::int AS total FROM marketplace_orders o WHERE ${where}`, params.slice(0, 3))
@@ -73,7 +73,7 @@ async function listAdminOrders({ search = "", status = "", page, limit, offset }
   const params = [status, `%${search}%`, limit, offset];
   const where = `o.deleted_at IS NULL
        AND ($1 = '' OR o.status = $1)
-       AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2)`;
+       AND ($2 = '%%' OR o.cart_code ILIKE $2 OR o.public_reference ILIKE $2 OR o.parent_public_reference ILIKE $2 OR o.buyer_name ILIKE $2 OR o.buyer_phone ILIKE $2 OR s.email ILIKE $2 OR s.business_name ILIKE $2)`;
   const [items, count] = await Promise.all([
     query(
     `SELECT o.*, COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name, s.email AS seller_email,

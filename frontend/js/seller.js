@@ -234,7 +234,7 @@ const SellerPortal = (() => {
         </div>
         <div class="order-item-info">
           <h3>${esc(title)}</h3>
-          ${variant ? `<p><strong>Variant:</strong> ${esc(variant)}</p>` : `<p class="muted">No variant selected</p>`}
+          ${variant ? `<p><strong>Historical option:</strong> ${esc(variant)}</p>` : ""}
           <p><strong>Quantity:</strong> ${Number(item.quantity || 0)}</p>
           <p><strong>Unit price:</strong> ${Number(unitPrice || 0).toLocaleString()} ETB</p>
           <p><strong>Subtotal:</strong> ${Number(lineTotal || 0).toLocaleString()} ETB</p>
@@ -499,7 +499,7 @@ const SellerPortal = (() => {
     const form = document.querySelector("[data-onboarding]");
     form.full_name.value = seller.full_name || "";
     form.phone_number.value = seller.phone_number || "";
-    form.whatsapp_number.value = seller.whatsapp_number || "";
+    form.telegram_number.value = seller.telegram_number || seller.whatsapp_number || "";
     form.business_name.value = seller.business_name || "";
     form.business_description.value = seller.business_description || "";
     form.location.value = seller.location || "";
@@ -545,7 +545,7 @@ const SellerPortal = (() => {
         <div class="grid">
           <input class="field" data-search placeholder="Search listings">
           <select class="field" data-status>
-            <option value="">All statuses</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="expired">Expired</option>
+            <option value="">All statuses</option><option value="draft">Draft</option><option value="ready_for_submission">Ready for Submission</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="expired">Expired</option>
           </select>
         </div>
       </div><div data-listings></div>`);
@@ -564,13 +564,26 @@ const SellerPortal = (() => {
             <p class="muted">${esc(item.category_name || "")}</p>
             <p><strong>${Number(item.price_etb).toLocaleString()} ETB</strong> | Stock ${item.stock_quantity}</p>
             <p><span class="status">${esc(item.status)}</span></p>
+            <p class="muted">Payment: ${esc(item.payment_status || "unpaid")}</p>
             ${item.rejection_reason ? `<p class="muted">${esc(item.rejection_reason)}</p>` : ""}
             <a class="btn secondary" href="edit-listing.html?id=${item.id}">Edit</a>
-            ${item.status === "approved_for_payment" ? `<a class="btn" href="listing-payment.html?id=${item.id}">Pay</a>` : ""}
+            ${item.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(item.status) ? `<a class="btn" href="listing-payment.html?id=${item.id}">${item.payment_status === "pending" ? "Check Payment" : "Pay Listing Fee"}</a>` : ""}
+            ${item.payment_status === "paid" && ["ready_for_submission", "rejected"].includes(item.status) ? `<button class="btn" data-submit-listing="${item.id}" type="button">Submit Review</button>` : ""}
           </article>`).join("") || `<div class="panel">No listings found.</div>`}</div>
         <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= result.totalPages ? "disabled" : ""}>Next</button></div>`;
       document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
       document.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
+      document.querySelectorAll("[data-submit-listing]").forEach((button) => button.addEventListener("click", async () => {
+        try {
+          await withButtonLoading(button, "Submitting...", async () => {
+            await request(`/api/marketplace/seller/listings/${button.dataset.submitListing}/submit-review`, { method: "POST", body: "{}" });
+            toast("Listing submitted for review.");
+            await load();
+          });
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      }));
     }
     document.querySelector("[data-search]").addEventListener("input", () => { page = 1; load(); });
     document.querySelector("[data-status]").addEventListener("change", () => { page = 1; load(); });
@@ -608,10 +621,10 @@ const SellerPortal = (() => {
         </div>
         <label>Description<textarea class="field" name="description" required>${esc(listing?.description || "")}</textarea></label>
         <button class="btn" type="submit">Save Draft</button>
-        ${id ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
+        ${id && listing?.payment_status === "paid" && ["ready_for_submission", "rejected"].includes(listing?.status) ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
       </form>
       ${id ? `<div class="panel" data-field-group="images" tabindex="-1"><h3>Images</h3><input class="field" data-images type="file" accept="image/*" multiple><button class="btn secondary" data-upload-images type="button">Upload Images</button><div class="grid">${(listing.images || []).map((image) => `<div><img src="${esc(image.url)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button class="btn danger" data-delete-image="${image.id}">Remove</button></div>`).join("")}</div></div>
-      <div class="panel"><h3>Variants</h3><form data-variant-form class="grid"><input class="field" name="label" placeholder="Variant label"><input class="field" name="sku" placeholder="SKU"><input class="field" name="price_adjustment_etb" type="number" step="0.01" value="0"><input class="field" name="stock_quantity" type="number" value="0"><button class="btn secondary">Add Variant</button></form><div>${(listing.variants || []).map((variant) => `<p>${esc(variant.label)} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity} <button class="btn danger" data-delete-variant="${variant.id}">Remove</button></p>`).join("")}</div></div>` : ""}`);
+      <div class="panel"><h3>Listing fee</h3><p class="muted">Each listing requires one verified listing-fee payment before it can be submitted for review.</p><p><strong>Status:</strong> ${esc(listing.payment_status || "unpaid")}</p>${listing.payment_transaction_reference ? `<p class="muted">Reference: ${esc(listing.payment_transaction_reference)}</p>` : ""}${listing.payment_status === "paid" ? `<p class="success-text">Payment confirmed. Continue editing or submit this listing for review.</p>` : `<a class="btn secondary" href="listing-payment.html?id=${esc(id)}">${listing.payment_status === "pending" ? "Check payment status" : "Pay listing fee"}</a>`}</div>` : ""}`);
     const form = document.querySelector("[data-listing-form]");
     form.condition.value = listing?.condition || "new";
     form.addEventListener("submit", async (event) => {
@@ -674,12 +687,6 @@ const SellerPortal = (() => {
         button.textContent = original;
       }
     }));
-    document.querySelector("[data-variant-form]")?.addEventListener("submit", async (event) => {
-      event.preventDefault(); await request(`/api/marketplace/seller/listings/${id}/variants`, { method: "POST", body: JSON.stringify(values(event.currentTarget)) }); location.reload();
-    });
-    document.querySelectorAll("[data-delete-variant]").forEach((button) => button.addEventListener("click", async () => {
-      await request(`/api/marketplace/seller/listings/${id}/variants/${button.dataset.deleteVariant}`, { method: "DELETE" }); location.reload();
-    }));
   }
 
   async function categoryRequests() {
@@ -702,15 +709,15 @@ const SellerPortal = (() => {
     if (!seller) return;
     const id = new URLSearchParams(location.search).get("id");
     const [listingsResult, plans] = await Promise.all([
-      request(`/api/marketplace/seller/listings?page=1&limit=100&status=approved_for_payment`),
+      request(`/api/marketplace/seller/listings?page=1&limit=100`),
       request("/api/marketplace/seller/fee-plans")
     ]);
-    const listings = listingsResult.items || [];
+    const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment"].includes(listing.status));
     shell("payments", seller, `
-      <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Select one or more approved listings, choose a plan, then verify payment after returning from Chapa.</p></div>
+      <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Each listing requires one verified listing-fee payment before review submission. Pending payments can be checked without starting another charge.</p></div>
       <div class="panel">
-        <h3>Approved Listings</h3>
-        ${listings.map((listing) => `<label class="seller-check-row"><input type="checkbox" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB</span></span></label>`).join("") || `<p class="muted">No approved listings are ready for payment.</p>`}
+        <h3>Listings needing payment</h3>
+        ${listings.map((listing) => `<label class="seller-check-row"><input type="radio" name="pay_listing" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB | Payment ${esc(listing.payment_status || "unpaid")}</span></span></label>`).join("") || `<p class="muted">No listings need payment.</p>`}
       </div>
       <div class="grid">${plans.map((plan) => `<article class="panel"><h3>${esc(plan.name)}</h3><p>${esc(plan.description || "")}</p><p><strong>${Number(plan.price_etb).toLocaleString()} ETB per listing</strong></p><p>${plan.duration_days} days ${plan.is_featured_plan ? " | Featured" : ""}</p><p class="muted" data-total-for="${plan.id}"></p><button class="btn" data-pay="${plan.id}">Pay with Chapa</button></article>`).join("") || `<div class="panel">No active fee plans are available.</div>`}</div>`);
     function selectedIds() {
@@ -728,7 +735,7 @@ const SellerPortal = (() => {
     const runningPayments = new Set();
     document.querySelectorAll("[data-pay]").forEach((button) => button.addEventListener("click", async () => {
       const listingIds = selectedIds();
-      if (!listingIds.length) return toast("Select at least one approved listing.", "error");
+      if (!listingIds.length) return toast("Select at least one unpaid listing.", "error");
       const key = `${button.dataset.pay}:${listingIds.slice().sort().join(",")}`;
       if (runningPayments.has(key)) return;
       runningPayments.add(key);
@@ -767,7 +774,7 @@ const SellerPortal = (() => {
       <div class="panel">
         <h2>Orders</h2>
         <div class="grid">
-          <input class="field" data-search placeholder="Search Cart ID or buyer phone">
+          <input class="field" data-search placeholder="Search order reference or buyer phone">
           <select class="field" data-status>
             <option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
           </select>
@@ -781,15 +788,18 @@ const SellerPortal = (() => {
       const search = encodeURIComponent(document.querySelector("[data-search]").value);
       const status = encodeURIComponent(document.querySelector("[data-status]").value);
       const result = await request(`/api/marketplace/seller/orders?page=${page}&limit=10&search=${search}&status=${status}`);
-      box.innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Buyer</th><th>Status</th><th>Total</th><th>Items</th><th></th></tr></thead><tbody>${result.items.map((order) => `
+      box.innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Order Reference</th><th>Buyer</th><th>Status</th><th>Total</th><th>Items</th><th></th></tr></thead><tbody>${result.items.map((order) => {
+        const reference = order.public_reference || order.cart_code;
+        return `
         <tr>
-          <td><strong>${esc(order.cart_code)}</strong><br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
+          <td><strong>${esc(reference)}</strong>${order.parent_public_reference ? `<br><span class="muted">Main: ${esc(order.parent_public_reference)}</span>` : ""}<br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
           <td>${esc(order.buyer_name || "Customer")}<br><span class="muted">${esc(order.buyer_phone || "")}</span></td>
           <td><span class="status">${esc(order.status)}</span></td>
           <td>${Number(order.total_etb || 0).toLocaleString()} ETB</td>
           <td>${order.item_count || 0}</td>
           <td><a class="btn secondary" href="order-details.html?id=${order.id}">View</a></td>
-        </tr>`).join("") || `<tr><td colspan="6">No orders found.</td></tr>`}</tbody></table></div>
+        </tr>`;
+      }).join("") || `<tr><td colspan="6">No orders found.</td></tr>`}</tbody></table></div>
         <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= (result.totalPages || 1) ? "disabled" : ""}>Next</button></div>`;
       document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
       document.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
@@ -806,7 +816,8 @@ const SellerPortal = (() => {
     const order = await request(`/api/marketplace/seller/orders/${id}`);
     shell("orders", seller, `
       <div class="panel">
-        <h2>${esc(order.cart_code)}</h2>
+        <h2>${esc(order.public_reference || order.cart_code)}</h2>
+        ${order.parent_public_reference ? `<p><strong>Main order reference:</strong> ${esc(order.parent_public_reference)}</p>` : ""}
         <p><strong>Buyer:</strong> ${esc(order.buyer_name || "Customer")} ${order.buyer_phone ? `| ${esc(order.buyer_phone)}` : ""}</p>
         <p><strong>Status:</strong> <span class="status">${esc(order.status)}</span></p>
         <p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>
@@ -849,7 +860,7 @@ const SellerPortal = (() => {
       button.textContent = "Verifying...";
       try {
         const result = await request(`/api/marketplace/seller/payments/${encodeURIComponent(reference)}/verify`, { method: "POST", body: "{}" });
-        if (result.payment_status === "successful") resultNode.textContent = `Payment successful - ${result.listing_count || 1} listing(s) published.`;
+        if (result.payment_status === "successful") resultNode.textContent = `Payment successful - ${result.listing_count || 1} listing(s) ready for review submission.`;
         else if (result.payment_status === "pending") resultNode.textContent = "Payment pending - check again later.";
         else resultNode.textContent = `Payment ${result.payment_status}. ${result.failure_reason || ""}`;
       } catch (error) { resultNode.textContent = `Payment verification unavailable: ${error.message}`; }
@@ -880,7 +891,7 @@ const SellerPortal = (() => {
         <div class="grid">
           <label>Full name<input class="field" name="full_name" required value="${esc(seller.full_name || "")}"></label>
           <label>Phone number<input class="field" name="phone_number" required value="${esc(seller.phone_number || "")}"></label>
-          <label>WhatsApp number<input class="field" name="whatsapp_number" value="${esc(seller.whatsapp_number || "")}"></label>
+          <label>Telegram username or phone number<input class="field" name="telegram_number" value="${esc(seller.telegram_number || seller.whatsapp_number || "")}"></label>
           <label>Business name<input class="field" name="business_name" value="${esc(seller.business_name || "")}"></label>
           <label>Location<input class="field" name="location" required value="${esc(seller.location || "")}"></label>
         </div>

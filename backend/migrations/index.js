@@ -6,5 +6,6 @@ module.exports = [
   require("./20260710_005_marketplace_mixed_checkout"),
   require("./20260710_006_marketplace_completion"),
   require("./20260711_001_admin_categories_for_sellers"),
-  require("./20260712_001_marketplace_order_item_snapshots")
+  require("./20260712_001_marketplace_order_item_snapshots"),
+  require("./20260722_001_seller_payment_references")
 ];

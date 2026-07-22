@@ -125,8 +125,8 @@ async function deleteVariantAsSuperAdmin({ listingId, variantId, admin }) {
 async function moderateListing({ id, nextStatus, rejectionReason, admin }) {
   const isSuperAdmin = admin.role === "super_admin";
   const allowedStatuses = isSuperAdmin
-    ? ["draft", "pending_review", "approved_for_payment", "published", "paused", "sold", "rejected", "expired"]
-    : ["approved_for_payment", "rejected"];
+    ? ["draft", "ready_for_submission", "pending_review", "approved_for_payment", "published", "paused", "sold", "rejected", "expired"]
+    : ["published", "rejected"];
   if (!allowedStatuses.includes(nextStatus)) {
     const error = new Error("Invalid Phase 3 moderation status.");
     error.status = 400;
@@ -152,7 +152,7 @@ async function moderateListing({ id, nextStatus, rejectionReason, admin }) {
   await auditService.recordAuditLog({
     actorType: admin.role === "super_admin" ? "super_admin" : "admin",
     actorId: admin.id,
-    action: nextStatus === "approved_for_payment" ? "listing_approved_for_payment" : "listing_rejected",
+    action: nextStatus === "published" ? "listing_approved_published" : nextStatus === "approved_for_payment" ? "listing_approved_for_payment" : "listing_rejected",
     entityType: "marketplace_listing",
     entityId: id,
     metadata: { rejection_reason: rejectionReason || "" }
@@ -168,7 +168,7 @@ async function moderateListing({ id, nextStatus, rejectionReason, admin }) {
       type: approved ? "listing_approved" : "listing_rejected",
       title: approved ? "Listing approved" : "Listing rejected",
       message: approved
-        ? `Your listing "${current.title}" was approved. Complete payment if required to publish it.`
+        ? `Your listing "${current.title}" was approved and published.`
         : `Your listing "${current.title}" was rejected. Reason: ${rejectionReason || "No reason provided."}`,
       linkUrl: `/sell/edit-listing.html?id=${current.id}`,
       entityType: "marketplace_listing",

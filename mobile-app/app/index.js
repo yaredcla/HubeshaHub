@@ -79,10 +79,11 @@ export default function HomeScreen() {
               <Text style={styles.eyebrow}>{appName}</Text>
             </View>
             <Text style={styles.title}>{settings.hero_title || "China imports for Ethiopian customers"}</Text>
-            <Text style={styles.subtitle}>{settings.hero_subtitle || "Browse products, add to cart, and call with your Cart ID."}</Text>
+            <Text style={styles.subtitle}>{settings.hero_subtitle || "Browse products, add to cart, and call with your order reference."}</Text>
             <View style={styles.actions}>
               <Button title="Shop Products" onPress={() => router.push("/products")} />
               <Button title="Marketplace" variant="secondary" onPress={() => router.push("/marketplace")} />
+              <Button title="Sell" variant="secondary" onPress={() => router.push("/seller")} />
               <Button title={`Cart (${count})`} variant="secondary" onPress={() => router.push("/cart")} />
             </View>
           </View>
@@ -121,6 +122,7 @@ export default function HomeScreen() {
         <View style={styles.navGrid}>
           <Button title="Browse Categories" variant="secondary" onPress={() => router.push("/categories")} />
           <Button title="Contact Us" variant="secondary" onPress={() => router.push("/contact")} />
+          <Button title="Sell on Habesha Hub" variant="secondary" onPress={() => router.push("/seller")} />
         </View>
         <ImagePreview
           visible={preview.visible}

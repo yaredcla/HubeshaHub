@@ -25,7 +25,7 @@ const settingDefaults = [
   ["hero_button_link", "products.html"],
   ["hero_background_image", "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1800&q=80"],
   ["promotional_banner", "New arrivals land every week. Reserve fast-moving products early."],
-  ["announcement_banner", "Call us with your Cart ID to confirm availability and pickup details."],
+  ["announcement_banner", "Call us with your order reference to confirm availability and pickup details."],
   ["about_title", "Your direct bridge to quality China imports"],
   ["about_description", "We source broad product categories for Ethiopian households, retailers, offices, and growing businesses with clear pricing and practical support."],
   ["about_images", "[]"],

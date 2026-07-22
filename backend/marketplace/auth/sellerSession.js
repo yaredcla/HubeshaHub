@@ -1,6 +1,7 @@
 const session = require("express-session");
 const PgSession = require("connect-pg-simple")(session);
 const passport = require("passport");
+const jwt = require("jsonwebtoken");
 const GoogleStrategy = require("passport-google-oauth20").Strategy;
 const { pool } = require("../../config/db");
 const sellerRepository = require("../repositories/sellerRepository");
@@ -8,6 +9,24 @@ const auditService = require("../services/auditService");
 
 function googleAuthConfigured() {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_CALLBACK_URL);
+}
+
+function mobileJwtSecret() {
+  return process.env.MOBILE_SELLER_JWT_SECRET || process.env.JWT_SECRET || "development-mobile-seller-secret-change-me";
+}
+
+function signMobileSellerToken(seller) {
+  return jwt.sign(
+    { sub: seller.id, role: "seller", type: "seller" },
+    mobileJwtSecret(),
+    { expiresIn: process.env.MOBILE_SELLER_JWT_EXPIRES_IN || "14d" }
+  );
+}
+
+async function getSellerFromMobileToken(token) {
+  const payload = jwt.verify(token, mobileJwtSecret());
+  if (payload.role !== "seller" || payload.type !== "seller" || !payload.sub) return null;
+  return sellerRepository.findSellerById(payload.sub);
 }
 
 function configureSellerPassport() {
@@ -104,5 +123,7 @@ module.exports = {
   passport,
   sellerAuthStack,
   validateGoogleAuthConfig,
-  googleAuthConfigured
+  googleAuthConfigured,
+  signMobileSellerToken,
+  getSellerFromMobileToken
 };

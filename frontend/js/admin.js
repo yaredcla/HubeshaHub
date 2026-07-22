@@ -141,7 +141,7 @@ const Admin = (() => {
         </div>
         <div class="order-item-info">
           <h3>${esc(title)}</h3>
-          ${variant ? `<p><strong>Variant:</strong> ${esc(variant)}</p>` : `<p class="muted">No variant selected</p>`}
+          ${variant ? `<p><strong>Historical option:</strong> ${esc(variant)}</p>` : ""}
           <p><strong>Quantity:</strong> ${Number(item.quantity || 0)}</p>
           <p><strong>Unit price:</strong> ${Number(unitPrice || 0).toLocaleString()} ETB</p>
           <p><strong>Subtotal:</strong> ${Number(lineTotal || 0).toLocaleString()} ETB</p>
@@ -756,14 +756,14 @@ const Admin = (() => {
     shell("carts");
     const view = document.querySelector("[data-view]");
     const isSuperAdmin = currentAdmin()?.role === "super_admin";
-    view.innerHTML = `<div class="panel"><input class="field" data-search placeholder="Search cart ID, customer, or phone"></div><div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Status</th><th>Total</th><th>Customer</th><th>Date</th><th></th></tr></thead><tbody data-carts></tbody></table></div><div data-detail></div>`;
+    view.innerHTML = `<div class="panel"><input class="field" data-search placeholder="Search order reference, customer, or phone"></div><div class="panel table-wrap"><table><thead><tr><th>Order Reference</th><th>Status</th><th>Total</th><th>Customer</th><th>Date</th><th></th></tr></thead><tbody data-carts></tbody></table></div><div data-detail></div>`;
     async function render() {
       const tbody = document.querySelector("[data-carts]");
       tbody.innerHTML = `<tr><td colspan="6">${inlineLoading("Loading carts...")}</td></tr>`;
       try {
         const rows = await request(`/api/carts?search=${encodeURIComponent(document.querySelector("[data-search]").value)}`);
         tbody.innerHTML = rows.map((row) => `
-          <tr><td>${row.cart_code}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td class="actions"><button class="btn secondary" data-view-cart="${row.cart_code}">View</button>${isSuperAdmin ? ` <button class="btn danger" data-delete-cart="${row.id}" data-cart-code="${row.cart_code}">Delete</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">No carts found.</td></tr>`;
+          <tr><td>${esc(row.public_reference || row.cart_code)}</td><td>${row.status}</td><td>${Number(row.total).toLocaleString()} ETB</td><td>${row.customer_name || ""}<br>${row.customer_phone || ""}</td><td>${new Date(row.created_at).toLocaleString()}</td><td class="actions"><button class="btn secondary" data-view-cart="${row.cart_code}">View</button>${isSuperAdmin ? ` <button class="btn danger" data-delete-cart="${row.id}" data-cart-code="${row.public_reference || row.cart_code}">Delete</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">No carts found.</td></tr>`;
         document.querySelectorAll("[data-view-cart]").forEach((button) => button.onclick = () => showCart(button.dataset.viewCart, button));
         document.querySelectorAll("[data-delete-cart]").forEach((button) => {
           button.onclick = async () => {
@@ -798,7 +798,7 @@ const Admin = (() => {
           const cart = await request(`/api/carts/${id}`);
           document.querySelector("[data-detail]").innerHTML = `
       <div class="panel">
-        <h2>${cart.cart_code}</h2>
+        <h2>${esc(cart.public_reference || cart.cart_code)}</h2>
         <div class="actions">
           <select class="field" data-status style="max-width:220px"><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>
           <button class="btn" data-save-status>Update Status</button>
@@ -1042,7 +1042,7 @@ const Admin = (() => {
                 <h2>${seller.full_name || "Seller"}</h2>
                 <p><strong>Email:</strong> ${seller.email}</p>
                 <p><strong>Phone:</strong> ${seller.phone_number || ""}</p>
-                <p><strong>WhatsApp:</strong> ${seller.whatsapp_number || ""}</p>
+                <p><strong>Telegram:</strong> ${seller.telegram_number || seller.whatsapp_number || ""}</p>
                 <p><strong>Business:</strong> ${seller.business_name || ""}</p>
                 <p><strong>Location:</strong> ${seller.location || ""}</p>
                 <p><strong>Description:</strong> ${seller.business_description || ""}</p>
@@ -1100,7 +1100,7 @@ const Admin = (() => {
     const view = document.querySelector("[data-view]");
     const admin = currentAdmin();
     view.innerHTML = `
-      <div class="panel"><h2>Marketplace Listings</h2><div class="grid"><input class="field" data-search placeholder="Search title, seller, category"><select class="field" data-status><option value="">All statuses</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option></select></div></div>
+      <div class="panel"><h2>Marketplace Listings</h2><div class="grid"><input class="field" data-search placeholder="Search title, seller, category"><select class="field" data-status><option value="">All statuses</option><option value="draft">Draft</option><option value="ready_for_submission">Ready for Submission</option><option value="pending_review">Pending Review</option><option value="published">Published</option><option value="approved_for_payment">Approved for Payment (legacy)</option><option value="rejected">Rejected</option></select></div></div>
       <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Listing</th><th>Seller</th><th>Status</th><th>Price</th><th>Date</th><th></th></tr></thead><tbody data-listings></tbody></table></div>
       <div data-detail></div>
       <div class="panel"><h2>Category Requests</h2><div data-category-requests>${inlineLoading("Loading requests...")}</div></div>`;
@@ -1121,10 +1121,9 @@ const Admin = (() => {
         admin?.role === "super_admin" ? request("/api/admin/categories") : Promise.resolve([])
       ]);
       const marketplaceCategories = categories.filter((category) => category.is_active && category.allow_seller_listings);
-      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listing.status}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div><div>${(listing.variants || []).map((variant) => `<p>${variant.label} | ${Number(variant.price_adjustment_etb).toLocaleString()} ETB | Stock ${variant.stock_quantity} ${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-listing-variant="${variant.id}">Delete</button>` : ""}</p>`).join("")}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
+      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listing.status}</p><p><strong>Payment:</strong> ${listing.payment_status || "unpaid"}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve & Publish</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="ready_for_submission">Ready for Submission</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment (legacy)</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
       ${admin?.role === "super_admin" ? `<form class="panel" data-admin-listing-edit><h3>Edit Listing</h3><div class="grid"><label>Title<input class="field" name="title" required value="${listing.title || ""}"></label><label>Category<select class="field" name="category_id" required>${marketplaceCategories.map((category) => `<option value="${category.id}" ${category.id === listing.category_id ? "selected" : ""}>${category.name}</option>`).join("")}</select></label><label>Condition<select class="field" name="condition"><option value="new">New</option><option value="used">Used</option><option value="refurbished">Refurbished</option></select></label><label>Brand<input class="field" name="brand" value="${listing.brand || ""}"></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" required value="${listing.price_etb || ""}"></label><label>Stock<input class="field" name="stock_quantity" type="number" required value="${listing.stock_quantity ?? 0}"></label><label>Location<input class="field" name="location" required value="${listing.location || ""}"></label></div><label>Description<textarea class="field" name="description" required>${listing.description || ""}</textarea></label><button class="btn" type="submit">Save Listing</button></form>
-      <div class="panel"><h3>Upload Listing Images</h3><input class="field" data-admin-listing-images type="file" accept="image/*" multiple><button class="btn secondary" data-admin-upload-listing-images type="button">Upload Images</button></div>
-      <form class="panel" data-admin-variant-form><h3>Add Variant</h3><div class="grid"><input class="field" name="label" placeholder="Variant label" required><input class="field" name="sku" placeholder="SKU"><input class="field" name="price_adjustment_etb" type="number" step="0.01" value="0"><input class="field" name="stock_quantity" type="number" value="0"><label><span><input type="checkbox" name="is_active" checked> Active</span></label></div><button class="btn secondary" type="submit">Add Variant</button></form>` : ""}`;
+      <div class="panel"><h3>Upload Listing Images</h3><input class="field" data-admin-listing-images type="file" accept="image/*" multiple><button class="btn secondary" data-admin-upload-listing-images type="button">Upload Images</button></div>` : ""}`;
       document.querySelector("[data-admin-listing-edit]")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -1151,17 +1150,6 @@ const Admin = (() => {
         toast("Images uploaded.");
         await viewListing(id);
       });
-      document.querySelector("[data-admin-variant-form]")?.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const body = values(form);
-        body.is_active = form.elements.is_active.checked;
-        await withButtonLoading(form.querySelector("button"), "Saving...", async () => {
-          await request(`/api/admin/marketplace/listings/${id}/variants`, { method: "POST", body: JSON.stringify(body) });
-        });
-        toast("Variant added.");
-        await viewListing(id);
-      });
       document.querySelectorAll("[data-delete-listing-image]").forEach((button) => button.onclick = async () => {
         if (!confirm("Delete this listing image?")) return;
         await withButtonLoading(button, "Deleting...", async () => {
@@ -1170,15 +1158,7 @@ const Admin = (() => {
         toast("Image deleted.");
         await viewListing(id);
       });
-      document.querySelectorAll("[data-delete-listing-variant]").forEach((button) => button.onclick = async () => {
-        if (!confirm("Delete this variant?")) return;
-        await withButtonLoading(button, "Deleting...", async () => {
-          await request(`/api/admin/marketplace/listings/${id}/variants/${button.dataset.deleteListingVariant}`, { method: "DELETE" });
-        });
-        toast("Variant deleted.");
-        await viewListing(id);
-      });
-      document.querySelector("[data-approve]")?.addEventListener("click", async () => { await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "approved_for_payment" }) }); toast("Listing approved for payment."); await loadListings(); await viewListing(id); });
+      document.querySelector("[data-approve]")?.addEventListener("click", async () => { await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "published" }) }); toast("Listing approved and published."); await loadListings(); await viewListing(id); });
       document.querySelector("[data-reject]")?.addEventListener("click", async () => { const reason = prompt("Rejection reason:"); if (!reason) return; await request(`/api/admin/marketplace/listings/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "rejected", rejection_reason: reason }) }); toast("Listing rejected."); await loadListings(); await viewListing(id); });
       document.querySelector("[data-super-status-save]")?.addEventListener("click", async (event) => {
         const status = document.querySelector("[data-super-status]").value;
@@ -1256,7 +1236,7 @@ const Admin = (() => {
     const view = document.querySelector("[data-view]");
     const admin = currentAdmin();
     view.innerHTML = `
-      <div class="panel"><h2>Marketplace Orders</h2><div class="grid"><input class="field" data-search placeholder="Search Cart ID, seller, buyer phone"><select class="field" data-status><option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div></div>
+      <div class="panel"><h2>Marketplace Orders</h2><div class="grid"><input class="field" data-search placeholder="Search order reference, seller, buyer phone"><select class="field" data-status><option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div></div>
       <div data-orders></div>
       <div data-detail></div>`;
     let page = 1;
@@ -1265,15 +1245,18 @@ const Admin = (() => {
       const status = encodeURIComponent(document.querySelector("[data-status]").value);
       const result = await request(`/api/admin/marketplace/orders?page=${page}&limit=12&search=${search}&status=${status}`);
       const orders = Array.isArray(result) ? result : (result.items || []);
-      document.querySelector("[data-orders]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Cart ID</th><th>Seller</th><th>Buyer</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>${orders.map((order) => `
+      document.querySelector("[data-orders]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Order Reference</th><th>Seller</th><th>Buyer</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>${orders.map((order) => {
+        const reference = order.public_reference || order.cart_code;
+        return `
         <tr>
-          <td><strong>${order.cart_code}</strong><br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
+          <td><strong>${esc(reference)}</strong>${order.parent_public_reference ? `<br><span class="muted">Main: ${esc(order.parent_public_reference)}</span>` : ""}<br><span class="muted">${new Date(order.created_at).toLocaleString()}</span></td>
           <td>${order.seller_name || ""}<br><span class="muted">${order.seller_email || order.seller_phone_snapshot || ""}</span></td>
           <td>${order.buyer_name || "Customer"}<br><span class="muted">${order.buyer_phone || ""}</span></td>
           <td><span class="status-pill">${order.status}</span></td>
           <td>${Number(order.total_etb || 0).toLocaleString()} ETB</td>
           <td class="actions"><button class="btn secondary" data-view-order="${order.id}">View</button>${admin?.role === "super_admin" ? `<button class="btn danger" data-delete-order="${order.id}">Delete</button>` : ""}</td>
-        </tr>`).join("") || `<tr><td colspan="6">No marketplace orders found.</td></tr>`}</tbody></table></div>
+        </tr>`;
+      }).join("") || `<tr><td colspan="6">No marketplace orders found.</td></tr>`}</tbody></table></div>
         <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page || page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= (result.totalPages || 1) ? "disabled" : ""}>Next</button></div>`;
       document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
       document.querySelector("[data-next]")?.addEventListener("click", () => { page += 1; load(); });
@@ -1298,7 +1281,7 @@ const Admin = (() => {
       const detail = document.querySelector("[data-detail]");
       detail.innerHTML = `<div class="panel">${inlineLoading("Loading order...")}</div>`;
       const order = await request(`/api/admin/marketplace/orders/${id}`);
-      detail.innerHTML = `<div class="panel"><h2>${esc(order.cart_code)}</h2><p><strong>Seller:</strong> ${esc(order.seller_name || order.sold_by_snapshot || "")} ${order.seller_phone_snapshot ? `| ${esc(order.seller_phone_snapshot)}` : ""}</p><p><strong>Buyer:</strong> ${esc(order.buyer_name || "Customer")} ${order.buyer_phone ? `| ${esc(order.buyer_phone)}` : ""}</p><p><strong>Status:</strong> <span class="status-pill">${esc(order.status)}</span></p><p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>${order.buyer_note ? `<p><strong>Note:</strong> ${esc(order.buyer_note)}</p>` : ""}</div>
+      detail.innerHTML = `<div class="panel"><h2>${esc(order.public_reference || order.cart_code)}</h2>${order.parent_public_reference ? `<p><strong>Main order reference:</strong> ${esc(order.parent_public_reference)}</p>` : ""}<p><strong>Seller:</strong> ${esc(order.seller_name || order.sold_by_snapshot || "")} ${order.seller_phone_snapshot ? `| ${esc(order.seller_phone_snapshot)}` : ""}</p><p><strong>Buyer:</strong> ${esc(order.buyer_name || "Customer")} ${order.buyer_phone ? `| ${esc(order.buyer_phone)}` : ""}</p><p><strong>Status:</strong> <span class="status-pill">${esc(order.status)}</span></p><p><strong>Total:</strong> ${Number(order.total_etb || 0).toLocaleString()} ETB</p>${order.buyer_note ? `<p><strong>Note:</strong> ${esc(order.buyer_note)}</p>` : ""}</div>
       <div class="panel order-items-panel"><h3>Items</h3>${(order.items || []).map(orderItemCard).join("") || `<p class="muted">No items found.</p>`}</div>
       <div class="panel"><h3>Status History</h3>${(order.history || []).map((row) => `<p><strong>${esc(row.from_status || "new")} -> ${esc(row.to_status)}</strong><br><span class="muted">${new Date(row.created_at).toLocaleString()} ${esc(row.note || "")}</span></p>`).join("") || `<p class="muted">No history yet.</p>`}</div>`;
     }

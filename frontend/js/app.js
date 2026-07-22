@@ -360,7 +360,7 @@ function setupCallWidget(cartCode = "") {
   const phones = getPhoneNumbers();
   panel.innerHTML = `
     <p><strong>Call us after submitting your cart.</strong></p>
-    <p class="muted">Provide your Cart ID${cartCode ? `: ${cartCode}` : " after submission"}.</p>
+    <p class="muted">Provide your order reference${cartCode ? `: ${cartCode}` : " after submission"}.</p>
     ${phones.map((phone) => `<a href="tel:${phone.phone_number}">${phone.label}: ${phone.phone_number}</a>`).join("") || `<p class="muted">No phone numbers configured yet.</p>`}
   `;
   toggle.onclick = () => {
@@ -1008,12 +1008,18 @@ async function initCart() {
         form.reset();
         toast("Cart submitted successfully.");
         const orders = Array.isArray(result.orders) ? result.orders : [];
-        document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${escapeHtml(result.message || "Cart submitted successfully.")}</strong>${orders.map((order) => `
+        const mainReference = result.order_reference || result.parent_public_reference || orders[0]?.parent_public_reference || "";
+        document.querySelector("[data-result]").innerHTML = `<div class="notice"><strong>${escapeHtml(result.message || "Cart submitted successfully.")}</strong>${mainReference ? `<p><strong>Main order reference:</strong> ${escapeHtml(mainReference)}</p>` : ""}<p class="muted">Keep the main order reference for support. Products may be fulfilled by Habesha Hub and different sellers separately.</p>${orders.map((order) => {
+          const reference = order.public_reference || order.cart_code;
+          const sellerLabel = order.source === "marketplace" ? `Sold by ${order.seller_name || "Marketplace seller"}` : "Sold by Habesha Hub";
+          return `
           <div class="cart-result-order">
-            <p><strong>${escapeHtml(order.cart_code)}</strong> - ${escapeHtml(order.source === "marketplace" ? `Seller: ${order.seller_name || ""}` : "Habesha Hub")}</p>
+            <p><strong>Reference:</strong> ${escapeHtml(reference)}<br><span class="muted">${escapeHtml(sellerLabel)}</span></p>
+            ${Number(order.total_etb || 0) ? `<p class="muted">Subtotal: ${Number(order.total_etb || 0).toLocaleString()} ETB</p>` : ""}
             ${order.seller_phone ? `<p><a href="tel:${escapeHtml(order.seller_phone)}">Call ${escapeHtml(order.seller_phone)}</a></p>` : ""}
-          </div>`).join("")}</div>`;
-        setupCallWidget(orders.map((order) => order.cart_code).join(", "));
+          </div>`;
+        }).join("")}</div>`;
+        setupCallWidget(mainReference || orders.map((order) => order.public_reference || order.cart_code).join(", "));
       });
       });
     } catch (error) {
