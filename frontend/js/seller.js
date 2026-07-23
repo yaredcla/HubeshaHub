@@ -708,10 +708,11 @@ const SellerPortal = (() => {
     const seller = await requireSeller();
     if (!seller) return;
     const id = new URLSearchParams(location.search).get("id");
-    const [listingsResult, plans] = await Promise.all([
+    const [listingsResult, fees] = await Promise.all([
       request(`/api/marketplace/seller/listings?page=1&limit=100`),
       request("/api/marketplace/seller/fee-plans")
     ]);
+    const fee = fees[0];
     const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment"].includes(listing.status));
     shell("payments", seller, `
       <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Each listing requires one verified listing-fee payment before review submission. Pending payments can be checked without starting another charge.</p></div>
@@ -719,29 +720,27 @@ const SellerPortal = (() => {
         <h3>Listings needing payment</h3>
         ${listings.map((listing) => `<label class="seller-check-row"><input type="radio" name="pay_listing" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB | Payment ${esc(listing.payment_status || "unpaid")}</span></span></label>`).join("") || `<p class="muted">No listings need payment.</p>`}
       </div>
-      <div class="grid">${plans.map((plan) => `<article class="panel"><h3>${esc(plan.name)}</h3><p>${esc(plan.description || "")}</p><p><strong>${Number(plan.price_etb).toLocaleString()} ETB per listing</strong></p><p>${plan.duration_days} days ${plan.is_featured_plan ? " | Featured" : ""}</p><p class="muted" data-total-for="${plan.id}"></p><button class="btn" data-pay="${plan.id}">Pay with Chapa</button></article>`).join("") || `<div class="panel">No active fee plans are available.</div>`}</div>`);
+      ${fee ? `<div class="panel"><h3>Listing Fee</h3><p>${esc(fee.description || "One-time payment required for this listing.")}</p><p><strong>${Number(fee.price_etb).toLocaleString()} ETB per listing</strong></p><p class="muted" data-total-fee>Select one listing to continue.</p><button class="btn" data-pay>Pay with Chapa</button></div>` : `<div class="panel">No active listing fee is available.</div>`}`);
     function selectedIds() {
       return [...document.querySelectorAll("[data-pay-listing]:checked")].map((input) => input.value);
     }
     function updateTotals() {
       const count = selectedIds().length;
-      plans.forEach((plan) => {
-        const node = document.querySelector(`[data-total-for="${plan.id}"]`);
-        if (node) node.textContent = count ? `Selected: ${count} | Total: ${(Number(plan.price_etb) * count).toLocaleString()} ETB` : "Select listings to calculate total.";
-      });
+      const node = document.querySelector("[data-total-fee]");
+      if (node && fee) node.textContent = count ? `Selected: ${count} | Total: ${(Number(fee.price_etb) * count).toLocaleString()} ETB` : "Select one listing to calculate total.";
     }
     document.querySelectorAll("[data-pay-listing]").forEach((input) => input.addEventListener("change", updateTotals));
     updateTotals();
     const runningPayments = new Set();
-    document.querySelectorAll("[data-pay]").forEach((button) => button.addEventListener("click", async () => {
+    document.querySelector("[data-pay]")?.addEventListener("click", async () => {
       const listingIds = selectedIds();
       if (!listingIds.length) return toast("Select at least one unpaid listing.", "error");
-      const key = `${button.dataset.pay}:${listingIds.slice().sort().join(",")}`;
+      const key = `listing-fee:${listingIds.slice().sort().join(",")}`;
       if (runningPayments.has(key)) return;
       runningPayments.add(key);
       button.disabled = true; button.textContent = "Preparing secure payment...";
       try {
-        const result = await request("/api/marketplace/seller/payments/batches/initialize", { method: "POST", body: JSON.stringify({ fee_plan_id: button.dataset.pay, listing_ids: listingIds }) });
+        const result = await request("/api/marketplace/seller/payments/batches/initialize", { method: "POST", body: JSON.stringify({ listing_ids: listingIds }) });
         if (!/^https:\/\/.+/i.test(result.checkout_url || "")) throw new Error("Payment could not be initialized. Please try again.");
         location.href = result.checkout_url;
       } catch (error) {
@@ -751,7 +750,7 @@ const SellerPortal = (() => {
       } finally {
         runningPayments.delete(key);
       }
-    }));
+    });
   }
 
   async function payments() {

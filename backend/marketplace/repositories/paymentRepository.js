@@ -1,8 +1,13 @@
 const { pool, query } = require("../../config/db");
 
 async function listActiveFeePlans() {
-  const { rows } = await query("SELECT * FROM marketplace_listing_fee_plans WHERE is_active = TRUE ORDER BY price_etb, duration_days");
+  const { rows } = await query("SELECT * FROM marketplace_listing_fee_plans WHERE is_active = TRUE ORDER BY updated_at DESC, created_at DESC LIMIT 1");
   return rows;
+}
+
+async function getActiveFeePlan() {
+  const { rows } = await query("SELECT * FROM marketplace_listing_fee_plans WHERE is_active = TRUE ORDER BY updated_at DESC, created_at DESC LIMIT 1");
+  return rows[0];
 }
 
 async function listFeePlansWithUsage() {
@@ -22,22 +27,44 @@ async function getFeePlan(id, activeOnly = false) {
 }
 
 async function createFeePlan(data) {
-  const { rows } = await query(
-    `INSERT INTO marketplace_listing_fee_plans (name, description, price_etb, duration_days, listing_limit, is_featured_plan, is_active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-    [data.name, data.description, data.price_etb, data.duration_days, data.listing_limit, data.is_featured_plan, data.is_active]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (data.is_active) await client.query("UPDATE marketplace_listing_fee_plans SET is_active = FALSE, updated_at = NOW() WHERE is_active = TRUE");
+    const { rows } = await client.query(
+      `INSERT INTO marketplace_listing_fee_plans (name, description, price_etb, duration_days, listing_limit, is_featured_plan, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [data.name, data.description, data.price_etb, data.duration_days, data.listing_limit, data.is_featured_plan, data.is_active]
+    );
+    await client.query("COMMIT");
+    return rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function updateFeePlan(id, data) {
-  const { rows } = await query(
-    `UPDATE marketplace_listing_fee_plans
-     SET name = $1, description = $2, price_etb = $3, duration_days = $4, listing_limit = $5, is_featured_plan = $6, is_active = $7, updated_at = NOW()
-     WHERE id = $8 RETURNING *`,
-    [data.name, data.description, data.price_etb, data.duration_days, data.listing_limit, data.is_featured_plan, data.is_active, id]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (data.is_active) await client.query("UPDATE marketplace_listing_fee_plans SET is_active = FALSE, updated_at = NOW() WHERE id <> $1 AND is_active = TRUE", [id]);
+    const { rows } = await client.query(
+      `UPDATE marketplace_listing_fee_plans
+       SET name = $1, description = $2, price_etb = $3, duration_days = $4, listing_limit = $5, is_featured_plan = $6, is_active = $7, updated_at = NOW()
+       WHERE id = $8 RETURNING *`,
+      [data.name, data.description, data.price_etb, data.duration_days, data.listing_limit, data.is_featured_plan, data.is_active, id]
+    );
+    await client.query("COMMIT");
+    return rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function deleteOrDeactivateFeePlan(id) {
@@ -569,6 +596,7 @@ async function updateWebhookEvent(id, status, error = "") {
 
 module.exports = {
   listActiveFeePlans,
+  getActiveFeePlan,
   listFeePlansWithUsage,
   getFeePlan,
   createFeePlan,

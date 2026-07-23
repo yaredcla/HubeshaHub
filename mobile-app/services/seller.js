@@ -52,9 +52,9 @@ export const sellerApi = {
   submitListing: (id) => sellerRequest(`/listings/${encodeURIComponent(id)}/submit-review`, { method: "POST", body: "{}" }),
   uploadListingImages: (id, formData) => sellerRequest(`/listings/${encodeURIComponent(id)}/images`, { method: "POST", body: formData }),
   feePlans: () => sellerRequest("/fee-plans"),
-  initializeListingPayment: (listingIds, feePlanId) => sellerRequest("/payments/batches/initialize", {
+  initializeListingPayment: (listingIds, feePlanId = "") => sellerRequest("/payments/batches/initialize", {
     method: "POST",
-    body: JSON.stringify({ listing_ids: listingIds, fee_plan_id: feePlanId })
+    body: JSON.stringify({ listing_ids: listingIds, ...(feePlanId ? { fee_plan_id: feePlanId } : {}) })
   }),
   verifyPayment: (reference) => sellerRequest(`/payments/${encodeURIComponent(reference)}/verify`, { method: "POST", body: "{}" }),
   paymentStatus: (reference) => sellerRequest(`/payments/${encodeURIComponent(reference)}/status`),

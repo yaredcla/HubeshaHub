@@ -2,11 +2,11 @@ const paymentRepository = require("../repositories/paymentRepository");
 
 function normalizePlan(body = {}) {
   return {
-    name: String(body.name || "").trim().slice(0, 160),
+    name: String(body.name || "Listing publishing fee").trim().slice(0, 160),
     description: String(body.description || "").trim().slice(0, 1000),
     price_etb: Number(body.price_etb),
-    duration_days: Number(body.duration_days),
-    listing_limit: Number(body.listing_limit || 1),
+    duration_days: Number(body.duration_days || 30),
+    listing_limit: 1,
     is_featured_plan: body.is_featured_plan === true || body.is_featured_plan === "true",
     is_active: body.is_active !== false && body.is_active !== "false"
   };
@@ -27,6 +27,10 @@ async function listActiveFeePlans() {
   return paymentRepository.listActiveFeePlans();
 }
 
+async function getActiveFeePlan() {
+  return paymentRepository.getActiveFeePlan();
+}
+
 async function createFeePlan(body) {
   const data = normalizePlan(body);
   validatePlan(data);
@@ -43,4 +47,4 @@ async function deleteFeePlan(id) {
   return paymentRepository.deleteOrDeactivateFeePlan(id);
 }
 
-module.exports = { listFeePlans, listActiveFeePlans, createFeePlan, updateFeePlan, deleteFeePlan };
+module.exports = { listFeePlans, listActiveFeePlans, getActiveFeePlan, createFeePlan, updateFeePlan, deleteFeePlan };

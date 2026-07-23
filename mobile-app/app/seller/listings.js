@@ -47,7 +47,7 @@ export default function SellerListingsScreen() {
     if (!plan) return toast.show("No active fee plan is available.", "error");
     setPaying(id);
     try {
-      const result = await sellerApi.initializeListingPayment([id], plan.id);
+      const result = await sellerApi.initializeListingPayment([id]);
       if (!result.checkout_url) throw new Error("Payment checkout URL was not returned.");
       await WebBrowser.openBrowserAsync(result.checkout_url);
       router.push(`/seller/payment-result?reference=${encodeURIComponent(result.transaction_reference)}`);

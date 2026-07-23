@@ -37,10 +37,10 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
   const [seller, listing, feePlan] = await Promise.all([
     sellerRepository.findSellerById(sellerId),
     listingRepository.getSellerListing(sellerId, selectedListingIds[0]),
-    paymentRepository.getFeePlan(feePlanId, true)
+    feePlanId ? paymentRepository.getFeePlan(feePlanId, true) : paymentRepository.getActiveFeePlan()
   ]);
   if (!seller) throw Object.assign(new Error("Seller not found."), { status: 404 });
-  if (!feePlan) throw Object.assign(new Error("Selected fee plan is not active."), { status: 400 });
+  if (!feePlan) throw Object.assign(new Error("Listing fee is not configured yet."), { status: 400 });
   if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
   if (Number(feePlan.listing_limit || 0) > 0 && selectedListingIds.length > Number(feePlan.listing_limit)) {
     throw Object.assign(new Error(`This fee plan allows up to ${feePlan.listing_limit} listing(s).`), { status: 400 });

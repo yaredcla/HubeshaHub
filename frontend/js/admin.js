@@ -475,7 +475,7 @@ const Admin = (() => {
           <a class="${active === "carts" ? "active" : ""}" href="carts.html">Carts</a>
           <a class="${active === "marketplaceSellers" ? "active" : ""}" href="marketplace-sellers.html">Marketplace Sellers</a>
           <a class="${active === "marketplaceListings" ? "active" : ""}" href="marketplace-listings.html">Marketplace Listings</a>
-          <a class="${active === "marketplaceFeePlans" ? "active" : ""}" href="marketplace-fee-plans.html">Marketplace Fee Plans</a>
+          <a class="${active === "marketplaceFeePlans" ? "active" : ""}" href="marketplace-fee-plans.html">Listing Fee</a>
           <a class="${active === "marketplacePayments" ? "active" : ""}" href="marketplace-payments.html">Marketplace Payments</a>
           <a class="${active === "marketplaceOrders" ? "active" : ""}" href="marketplace-orders.html">Marketplace Orders</a>
           <a class="${active === "notifications" ? "active" : ""}" href="notifications.html">Notifications</a>
@@ -1198,17 +1198,19 @@ const Admin = (() => {
     shell("marketplaceFeePlans");
     const view = document.querySelector("[data-view]");
     const admin = currentAdmin();
-    view.innerHTML = `<div class="panel"><h2>Fee Plans</h2><p class="muted">Set the one-time amount sellers pay before a listing can be submitted for review.</p>${admin?.role === "super_admin" ? `<form data-plan><input type="hidden" name="id"><input type="hidden" name="duration_days" value="30"><input type="hidden" name="listing_limit" value="1"><div class="grid"><label>Name<input class="field" name="name" placeholder="Listing publishing fee" required></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" min="1" placeholder="Price ETB" required></label><label><span><input type="checkbox" name="is_featured_plan"> Featured</span></label><label><span><input type="checkbox" name="is_active" checked> Active</span></label><label>Description<input class="field" name="description" placeholder="Short admin note for this fee"></label></div><div class="actions"><button class="btn" data-save-plan>Save Plan</button><button class="btn secondary" data-cancel-plan type="button" hidden>Cancel Edit</button></div></form>` : `<p class="muted">Only Super Admin can change fee plans.</p>`}</div><div data-plans></div>`;
+    view.innerHTML = `<div class="panel"><h2>Listing Fee</h2><p class="muted">Set the one-time amount sellers pay before a listing can be submitted for review.</p>${admin?.role === "super_admin" ? `<form data-plan><input type="hidden" name="id"><input type="hidden" name="duration_days" value="30"><input type="hidden" name="listing_limit" value="1"><div class="grid"><label>Name<input class="field" name="name" placeholder="Listing publishing fee" required></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" min="1" placeholder="Price ETB" required></label><label><span><input type="checkbox" name="is_featured_plan"> Featured</span></label><label><span><input type="checkbox" name="is_active" checked> Active</span></label><label>Description<input class="field" name="description" placeholder="Short admin note for this fee"></label></div><div class="actions"><button class="btn" data-save-plan>Save Fee</button></div></form>` : `<p class="muted">Only Super Admin can change the listing fee.</p>`}</div><div data-plans></div>`;
     const form = document.querySelector("[data-plan]");
     const resetPlanForm = () => {
       if (!form) return;
-      form.reset();
       form.elements.id.value = "";
+      form.elements.name.value = "Listing publishing fee";
+      form.elements.price_etb.value = "";
+      form.elements.description.value = "";
       form.elements.duration_days.value = "30";
       form.elements.listing_limit.value = "1";
       form.elements.is_active.checked = true;
-      form.querySelector("[data-save-plan]").textContent = "Save Plan";
-      form.querySelector("[data-cancel-plan]").hidden = true;
+      form.elements.is_featured_plan.checked = false;
+      form.querySelector("[data-save-plan]").textContent = "Save Fee";
     };
     const editPlan = (plan) => {
       if (!form) return;
@@ -1221,32 +1223,17 @@ const Admin = (() => {
       form.elements.description.value = plan.description || "";
       form.elements.is_featured_plan.checked = Boolean(plan.is_featured_plan);
       form.elements.is_active.checked = Boolean(plan.is_active);
-      form.querySelector("[data-save-plan]").textContent = "Update Plan";
-      form.querySelector("[data-cancel-plan]").hidden = false;
-      form.scrollIntoView({ behavior: "smooth", block: "start" });
+      form.querySelector("[data-save-plan]").textContent = "Update Fee";
     };
     async function load() {
       const rows = await request("/api/admin/marketplace/fee-plans");
-      document.querySelector("[data-plans]").innerHTML = `<div class="panel table-wrap"><table><thead><tr><th>Name</th><th>Price ETB</th><th>Featured</th><th>Active</th><th>Usage</th><th></th></tr></thead><tbody>${rows.map((plan) => `<tr><td><strong>${esc(plan.name)}</strong>${plan.description ? `<br><span class="muted">${esc(plan.description)}</span>` : ""}</td><td><strong>${Number(plan.price_etb).toLocaleString()} ETB</strong></td><td>${plan.is_featured_plan ? "Yes" : "No"}</td><td>${plan.is_active ? "Yes" : "No"}</td><td>${plan.usage_count || 0}</td><td class="actions">${admin?.role === "super_admin" ? `<button class="btn secondary" data-edit-plan="${esc(plan.id)}">Edit</button><button class="btn danger" data-delete-plan="${esc(plan.id)}">Delete/Deactivate</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">No fee plans found.</td></tr>`}</tbody></table></div>`;
-      document.querySelectorAll("[data-edit-plan]").forEach((button) => {
-        const plan = rows.find((row) => String(row.id) === String(button.dataset.editPlan));
-        button.onclick = () => editPlan(plan);
-      });
-      document.querySelectorAll("[data-delete-plan]").forEach((button) => button.onclick = async () => {
-        if (!confirm("Delete unused plan or deactivate used plan?")) return;
-        try {
-          await withButtonLoading(button, "Updating...", async () => {
-            await request(`/api/admin/marketplace/fee-plans/${button.dataset.deletePlan}`, { method: "DELETE" });
-            toast("Plan updated.");
-            resetPlanForm();
-            await load();
-          });
-        } catch (error) {
-          toast(error.message, "error");
-        }
-      });
+      const current = rows.find((plan) => plan.is_active) || rows[0];
+      if (current) editPlan(current);
+      else resetPlanForm();
+      document.querySelector("[data-plans]").innerHTML = current
+        ? `<div class="panel"><h3>Current seller charge</h3><p><strong>${Number(current.price_etb || 0).toLocaleString()} ETB</strong> per listing</p><p class="muted">${esc(current.name || "Listing publishing fee")}${current.description ? ` | ${esc(current.description)}` : ""}</p><p><span class="status-pill">${current.is_active ? "Active" : "Inactive"}</span>${current.is_featured_plan ? ` <span class="status-pill">Featured</span>` : ""}</p></div>`
+        : `<div class="panel"><h3>No listing fee set</h3><p class="muted">Save an amount to enable seller listing payments.</p></div>`;
     }
-    form?.querySelector("[data-cancel-plan]")?.addEventListener("click", resetPlanForm);
     form?.addEventListener("submit", async (event) => {
       event.preventDefault();
       const body = values(event.currentTarget);
@@ -1260,8 +1247,7 @@ const Admin = (() => {
       try {
         await withButtonLoading(button, id ? "Updating..." : "Saving...", async () => {
           await request(id ? `/api/admin/marketplace/fee-plans/${id}` : "/api/admin/marketplace/fee-plans", { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
-          toast(id ? "Fee plan updated." : "Fee plan saved.");
-          resetPlanForm();
+          toast(id ? "Listing fee updated." : "Listing fee saved.");
           await load();
         });
       } catch (error) {
