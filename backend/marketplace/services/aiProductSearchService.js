@@ -93,11 +93,13 @@ function normalizeListingDocument(listing = {}) {
   return [
     `Title: ${cleanText(listing.title, 240)}`,
     `Description: ${cleanText(listing.description, 1200)}`,
+    `Parent Category: ${cleanText(listing.parent_category_name, 160)}`,
     `Category: ${cleanText(listing.category_name, 160)}`,
     `Brand: ${cleanText(listing.brand, 160)}`,
     `Condition: ${cleanText(listing.condition, 40)}`,
     `Location: ${cleanText(listing.location, 120)}`,
-    `Variants: ${variants.map((variant) => cleanText([variant.label, variant.sku].filter(Boolean).join(" "), 120)).filter(Boolean).join(", ")}`
+    `Variants: ${variants.map((variant) => cleanText([variant.label, variant.sku].filter(Boolean).join(" "), 120)).filter(Boolean).join(", ")}`,
+    `Attributes: ${(listing.attributes || []).map((attribute) => cleanText(`${attribute.name || attribute.key}: ${attribute.value_text ?? attribute.value_number ?? attribute.value_boolean ?? (Array.isArray(attribute.value_json) ? attribute.value_json.join(", ") : "")}`, 160)).filter(Boolean).join("; ")}`
   ].filter((line) => !line.endsWith(": ")).join("\n");
 }
 
@@ -254,7 +256,11 @@ async function runHybridSearch({ rawQuery, interpreted, embedding, page, limit }
     "c.allow_seller_listings = TRUE"
   ];
 
-  addFilter(interpreted, params, clauses, "c.name", interpreted.category);
+  if (interpreted.category) {
+    params.push(`%${interpreted.category}%`);
+    clauses.push(`(c.name ILIKE $${params.length} OR parent.name ILIKE $${params.length})`);
+  }
+  addFilter(interpreted, params, clauses, "c.name", interpreted.subcategory);
   addFilter(interpreted, params, clauses, "l.brand", interpreted.brand);
   addFilter(interpreted, params, clauses, "l.condition", interpreted.condition, "eq");
   if (interpreted.minPrice !== null) {
@@ -279,14 +285,14 @@ async function runHybridSearch({ rawQuery, interpreted, embedding, page, limit }
   }
   if (interpreted.manualCategory) {
     params.push(interpreted.manualCategory);
-    clauses.push(`(c.slug = $${params.length} OR c.id::text = $${params.length})`);
+    clauses.push(`(c.slug = $${params.length} OR c.id::text = $${params.length} OR parent.slug = $${params.length} OR parent.id::text = $${params.length})`);
   }
 
   const where = clauses.join("\n    AND ");
   const scoreSql = `
     (1 - (l.search_embedding <=> $1::vector)) * ${rankingWeights.semantic}
-    + ts_rank_cd(to_tsvector('simple', concat_ws(' ', l.title, l.description, c.name, l.brand)), plainto_tsquery('simple', $3)) * ${rankingWeights.keyword}
-    + CASE WHEN $2 = '%%' OR l.title ILIKE $2 OR c.name ILIKE $2 OR l.brand ILIKE $2 THEN ${rankingWeights.exactMatch} ELSE 0 END
+    + ts_rank_cd(to_tsvector('simple', concat_ws(' ', l.title, l.description, c.name, parent.name, l.brand)), plainto_tsquery('simple', $3)) * ${rankingWeights.keyword}
+    + CASE WHEN $2 = '%%' OR l.title ILIKE $2 OR c.name ILIKE $2 OR parent.name ILIKE $2 OR l.brand ILIKE $2 THEN ${rankingWeights.exactMatch} ELSE 0 END
     + CASE WHEN l.stock_quantity > 0 THEN ${rankingWeights.availability} ELSE 0 END
     + LEAST(EXTRACT(EPOCH FROM (NOW() - COALESCE(l.published_at, l.created_at))) / 2592000.0, 1) * -${rankingWeights.recency}
   `;
@@ -305,6 +311,7 @@ async function runHybridSearch({ rawQuery, interpreted, embedding, page, limit }
   const [items, count] = await Promise.all([
     query(
       `SELECT l.*, c.name AS category_name, c.slug AS category_slug,
+        parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
         COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
         'marketplace' AS source,
         'independent_seller' AS seller_type,
@@ -317,8 +324,9 @@ async function runHybridSearch({ rawQuery, interpreted, embedding, page, limit }
        FROM marketplace_listings l
        JOIN marketplace_sellers s ON s.id = l.seller_id
        JOIN categories c ON c.id = l.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
        WHERE ${where}
-       GROUP BY l.id, c.name, c.slug, s.business_name, s.full_name, s.email
+       GROUP BY l.id, c.name, c.slug, parent.id, parent.name, parent.slug, s.business_name, s.full_name, s.email
        ORDER BY ${orderSql}
        LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
       params
@@ -328,6 +336,7 @@ async function runHybridSearch({ rawQuery, interpreted, embedding, page, limit }
        FROM marketplace_listings l
        JOIN marketplace_sellers s ON s.id = l.seller_id
        JOIN categories c ON c.id = l.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
        WHERE ${where}`,
       params.slice(0, -2)
     )
@@ -389,11 +398,16 @@ async function search(body = {}) {
 
 async function loadListingForEmbedding(listingId) {
   const { rows } = await query(
-    `SELECT l.*, c.name AS category_name,
+    `SELECT l.*, c.name AS category_name, parent.name AS parent_category_name,
       COALESCE((SELECT json_agg(json_build_object('id', v.id, 'label', v.label, 'sku', v.sku, 'is_active', v.is_active) ORDER BY v.created_at)
-        FROM marketplace_listing_variants v WHERE v.listing_id = l.id AND v.is_active = TRUE), '[]') AS variants
+        FROM marketplace_listing_variants v WHERE v.listing_id = l.id AND v.is_active = TRUE), '[]') AS variants,
+      COALESCE((SELECT json_agg(json_build_object('name', attr.name, 'key', attr.key, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)
+        FROM listing_attribute_values value
+        JOIN category_attributes attr ON attr.id = value.category_attribute_id
+        WHERE value.listing_id = l.id AND attr.is_active = TRUE AND attr.is_searchable = TRUE), '[]') AS attributes
      FROM marketplace_listings l
      JOIN categories c ON c.id = l.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
      JOIN marketplace_sellers s ON s.id = l.seller_id
      WHERE l.id = $1
        AND l.status = 'published'
@@ -455,6 +469,7 @@ async function backfillPublishedListings({ batchSize = 10, delayMs = 500, force 
          FROM marketplace_listings l
          JOIN marketplace_sellers s ON s.id = l.seller_id
          JOIN categories c ON c.id = l.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_category_id
          WHERE l.status = 'published'
            AND COALESCE(l.payment_status, '') = 'paid'
            AND l.deleted_at IS NULL

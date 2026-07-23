@@ -312,10 +312,61 @@ const SellerPortal = (() => {
   function matchCategoryId(categories, suggestedCategory) {
     const wanted = String(suggestedCategory || "").trim().toLowerCase();
     if (!wanted) return "";
-    const exact = categories.find((category) => category.name.toLowerCase() === wanted);
+    const flat = flattenCategories(categories);
+    const exact = flat.find((category) => category.name.toLowerCase() === wanted);
     if (exact) return exact.id;
-    const partial = categories.find((category) => wanted.includes(category.name.toLowerCase()) || category.name.toLowerCase().includes(wanted));
+    const partial = flat.find((category) => wanted.includes(category.name.toLowerCase()) || category.name.toLowerCase().includes(wanted));
     return partial?.id || "";
+  }
+
+  function flattenCategories(categories = []) {
+    return categories.flatMap((category) => [category, ...(category.children || [])]);
+  }
+
+  function categoryOptions(categories = [], selectedId = "") {
+    return categories.map((category) => `<option value="${esc(category.id)}" ${category.id === selectedId ? "selected" : ""}>${esc(category.name)}</option>`).join("");
+  }
+
+  function finalCategoryId(form) {
+    return form.elements.subcategory_id?.value || form.elements.parent_category_id?.value || form.elements.category_id?.value || "";
+  }
+
+  function collectListingPayload(form) {
+    const body = values(form);
+    body.category_id = finalCategoryId(form);
+    delete body.parent_category_id;
+    delete body.subcategory_id;
+    body.attributes = {};
+    form.querySelectorAll("[data-category-attribute]").forEach((field) => {
+      if (field.type === "checkbox") body.attributes[field.dataset.categoryAttribute] = field.checked;
+      else if (field.multiple) body.attributes[field.dataset.categoryAttribute] = [...field.selectedOptions].map((option) => option.value);
+      else body.attributes[field.dataset.categoryAttribute] = field.value;
+    });
+    return body;
+  }
+
+  function attributeField(attribute, currentValues = {}) {
+    const value = currentValues[attribute.key] ?? "";
+    const required = attribute.is_required ? "required" : "";
+    const name = `attributes.${attribute.key}`;
+    if (attribute.input_type === "boolean") {
+      return `<label class="attribute-toggle"><span><input type="checkbox" name="${esc(name)}" data-category-attribute="${esc(attribute.key)}" ${value === true || value === "true" ? "checked" : ""}> ${esc(attribute.name)}</span></label>`;
+    }
+    if (attribute.input_type === "select") {
+      return `<label>${esc(attribute.name)}<select class="field" name="${esc(name)}" data-category-attribute="${esc(attribute.key)}" ${required}><option value="">Choose ${esc(attribute.name)}</option>${(attribute.options || []).map((option) => `<option value="${esc(option)}" ${option === value ? "selected" : ""}>${esc(option)}</option>`).join("")}</select></label>`;
+    }
+    if (attribute.input_type === "multi_select") {
+      return `<label>${esc(attribute.name)}<select class="field" name="${esc(name)}" data-category-attribute="${esc(attribute.key)}" multiple ${required}>${(attribute.options || []).map((option) => `<option value="${esc(option)}" ${Array.isArray(value) && value.includes(option) ? "selected" : ""}>${esc(option)}</option>`).join("")}</select><span class="muted">Hold Ctrl or Cmd to choose more than one.</span></label>`;
+    }
+    return `<label>${esc(attribute.name)}<input class="field" name="${esc(name)}" data-category-attribute="${esc(attribute.key)}" type="${attribute.input_type === "number" ? "number" : "text"}" value="${esc(value)}" ${required}></label>`;
+  }
+
+  function listingAttributeValues(listing = {}) {
+    const result = {};
+    for (const item of listing.attributes || []) {
+      result[item.key] = item.value_json ?? item.value_text ?? item.value_number ?? item.value_boolean ?? "";
+    }
+    return result;
   }
 
   async function notificationRequest(path, options = {}) {
@@ -649,6 +700,11 @@ const SellerPortal = (() => {
       request("/api/marketplace/seller/categories"),
       id ? request(`/api/marketplace/seller/listings/${id}`) : Promise.resolve(null)
     ]);
+    const flatCategories = flattenCategories(categories);
+    const currentCategory = flatCategories.find((category) => category.id === listing?.category_id);
+    const currentParentId = currentCategory?.parent_category_id || currentCategory?.id || categories[0]?.id || "";
+    const currentSubcategoryId = currentCategory?.parent_category_id ? currentCategory.id : "";
+    const currentAttributeValues = listingAttributeValues(listing);
     const aiStatus = await request("/api/marketplace/seller/ai/status").catch(() => ({ enabled: false }));
     if (!categories.length) {
       shell(id ? "listings" : "createListing", seller, `
@@ -672,13 +728,16 @@ const SellerPortal = (() => {
         <div class="ai-result" data-ai-result hidden></div>
         <div class="grid">
           <label>Title<input class="field" name="title" required value="${esc(listing?.title || "")}"></label>
-          <label>Category<select class="field" name="category_id" required>${categories.map((category) => `<option value="${category.id}" ${listing?.category_id === category.id ? "selected" : ""}>${esc(category.name)}</option>`).join("")}</select></label>
+          <input type="hidden" name="category_id" value="${esc(listing?.category_id || currentParentId)}">
+          <label>Category<select class="field" name="parent_category_id" required>${categoryOptions(categories, currentParentId)}</select></label>
+          <label data-subcategory-wrap hidden>Subcategory<select class="field" name="subcategory_id"></select></label>
           <label>Condition<select class="field" name="condition"><option value="new">New</option><option value="used">Used</option><option value="refurbished">Refurbished</option></select></label>
           <label>Brand<input class="field" name="brand" value="${esc(listing?.brand || "")}"></label>
           <label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" required value="${listing?.price_etb || ""}"></label>
           <label>Stock<input class="field" name="stock_quantity" type="number" required value="${listing?.stock_quantity ?? 0}"></label>
           <label>Location<input class="field" name="location" required value="${esc(listing?.location || seller.location || "")}"></label>
         </div>
+        <div class="grid category-attributes" data-category-attributes></div>
         <label>Description<textarea class="field" name="description" required>${esc(listing?.description || "")}</textarea></label>
         <button class="btn" type="submit">Save Draft</button>
         ${id && ["draft", "rejected"].includes(listing?.status) ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
@@ -687,13 +746,48 @@ const SellerPortal = (() => {
       <div class="panel"><h3>Listing fee</h3><p class="muted">Submit your listing for admin review first. After admin approval, pay the listing fee to publish automatically.</p><p><strong>Status:</strong> ${esc(listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid")}</p>${listing.payment_transaction_reference ? `<p class="muted">Reference: ${esc(listing.payment_transaction_reference)}</p>` : ""}${listing.payment_status === "paid" ? `<p class="success-text">Payment confirmed. This listing is published.</p>` : listing.status === "approved_for_payment" ? `<a class="btn secondary" href="listing-payment.html?id=${esc(id)}">${listing.payment_status === "pending" ? "Check payment status" : "Pay listing fee"}</a>` : `<p class="muted">Payment opens after admin approval.</p>`}</div>` : ""}`);
     const form = document.querySelector("[data-listing-form]");
     form.condition.value = listing?.condition || "new";
+    async function loadCategoryAttributes(categoryId) {
+      const wrap = document.querySelector("[data-category-attributes]");
+      if (!categoryId) {
+        wrap.innerHTML = "";
+        return;
+      }
+      wrap.innerHTML = `<div class="muted">Loading category details...</div>`;
+      try {
+        const attributes = await request(`/api/marketplace/seller/categories/${categoryId}/attributes`);
+        wrap.innerHTML = attributes.length
+          ? attributes.map((attribute) => attributeField(attribute, currentAttributeValues)).join("")
+          : "";
+      } catch (error) {
+        wrap.innerHTML = `<p class="muted">Category attributes could not be loaded.</p>`;
+      }
+    }
+    function renderSubcategories() {
+      const parent = categories.find((category) => category.id === form.elements.parent_category_id.value);
+      const children = parent?.children || [];
+      const subWrap = document.querySelector("[data-subcategory-wrap]");
+      subWrap.hidden = children.length === 0;
+      form.elements.subcategory_id.innerHTML = `<option value="">Use ${esc(parent?.name || "category")}</option>${categoryOptions(children, currentSubcategoryId)}`;
+      const selected = finalCategoryId(form);
+      form.elements.category_id.value = selected;
+      loadCategoryAttributes(selected);
+    }
+    form.elements.parent_category_id.addEventListener("change", () => {
+      form.elements.subcategory_id.value = "";
+      renderSubcategories();
+    });
+    form.elements.subcategory_id.addEventListener("change", () => {
+      form.elements.category_id.value = finalCategoryId(form);
+      loadCategoryAttributes(form.elements.category_id.value);
+    });
+    renderSubcategories();
     document.querySelector("[data-ai-generate]")?.addEventListener("click", async (event) => {
       const button = event.currentTarget;
       const formData = values(form);
       clearFieldErrors(document);
       setButtonLoading(button, true, "Generating...");
       try {
-        const selectedCategory = categories.find((category) => category.id === formData.category_id);
+        const selectedCategory = flatCategories.find((category) => category.id === finalCategoryId(form));
         const result = await request("/api/marketplace/seller/ai/generate-listing", {
           method: "POST",
           body: JSON.stringify({
@@ -709,7 +803,14 @@ const SellerPortal = (() => {
         if (suggestion.title) form.elements.title.value = suggestion.title;
         if (suggestion.description) form.elements.description.value = suggestion.description;
         const categoryId = matchCategoryId(categories, suggestion.suggested_category);
-        if (categoryId) form.elements.category_id.value = categoryId;
+        if (categoryId) {
+          const matched = flatCategories.find((category) => category.id === categoryId);
+          form.elements.parent_category_id.value = matched?.parent_category_id || matched?.id || "";
+          renderSubcategories();
+          if (matched?.parent_category_id) form.elements.subcategory_id.value = matched.id;
+          form.elements.category_id.value = categoryId;
+          loadCategoryAttributes(categoryId);
+        }
         const aiResult = document.querySelector("[data-ai-result]");
         aiResult.hidden = false;
         aiResult.innerHTML = `
@@ -730,7 +831,7 @@ const SellerPortal = (() => {
       clearFieldErrors(document);
       setButtonLoading(button, true, "Saving...");
       try {
-        const saved = await request(id ? `/api/marketplace/seller/listings/${id}` : "/api/marketplace/seller/listings", { method: id ? "PATCH" : "POST", body: JSON.stringify(values(form)) });
+        const saved = await request(id ? `/api/marketplace/seller/listings/${id}` : "/api/marketplace/seller/listings", { method: id ? "PATCH" : "POST", body: JSON.stringify(collectListingPayload(form)) });
         toast("Listing saved.");
         if (!id) location.href = `edit-listing.html?id=${saved.id}`;
       } catch (error) {

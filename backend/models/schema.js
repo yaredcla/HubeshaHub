@@ -106,10 +106,37 @@ async function initializeDatabase() {
       slug TEXT NOT NULL UNIQUE,
       description TEXT NOT NULL DEFAULT '',
       image_url TEXT NOT NULL DEFAULT '',
+      parent_category_id UUID REFERENCES categories(id) ON DELETE RESTRICT,
+      icon_url TEXT NOT NULL DEFAULT '',
+      banner_url TEXT NOT NULL DEFAULT '',
       display_order INTEGER NOT NULL DEFAULT 0,
       is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      seo_title TEXT NOT NULL DEFAULT '',
+      seo_description TEXT NOT NULL DEFAULT '',
+      deleted_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT categories_parent_not_self CHECK (parent_category_id IS NULL OR parent_category_id <> id)
+    )
+  `);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS category_attributes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      key TEXT NOT NULL,
+      input_type TEXT NOT NULL CHECK (input_type IN ('text', 'number', 'select', 'multi_select', 'boolean')),
+      is_required BOOLEAN NOT NULL DEFAULT FALSE,
+      is_filterable BOOLEAN NOT NULL DEFAULT FALSE,
+      is_searchable BOOLEAN NOT NULL DEFAULT TRUE,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      options_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (category_id, key)
     )
   `);
 

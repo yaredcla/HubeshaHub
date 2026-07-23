@@ -61,6 +61,14 @@ async function categories(req, res, next) {
   }
 }
 
+async function categoryAttributes(req, res, next) {
+  try {
+    res.json(await categoryService.getSellerCategoryAttributes(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listListings(req, res, next) {
   try {
     res.json(await sellerListingService.listSellerListings(req.seller.id, req.query));
@@ -301,6 +309,7 @@ module.exports = {
   deleteProfileImage,
   dashboardSummary,
   categories,
+  categoryAttributes,
   listListings,
   getListing,
   aiStatus,

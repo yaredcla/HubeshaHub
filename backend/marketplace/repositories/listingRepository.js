@@ -2,6 +2,7 @@ const { query } = require("../../config/db");
 
 const publicListingSelect = `
   SELECT l.*, c.name AS category_name, c.slug AS category_slug,
+    parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
     COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
     'marketplace' AS source,
     'independent_seller' AS seller_type,
@@ -16,10 +17,27 @@ const publicListingSelect = `
       FROM marketplace_listing_images image
       WHERE image.listing_id = l.id
     ), '[]') AS images,
+    COALESCE((
+      SELECT json_agg(json_build_object(
+        'id', value.id,
+        'category_attribute_id', attr.id,
+        'name', attr.name,
+        'key', attr.key,
+        'input_type', attr.input_type,
+        'value_text', value.value_text,
+        'value_number', value.value_number,
+        'value_boolean', value.value_boolean,
+        'value_json', value.value_json
+      ) ORDER BY attr.display_order, attr.name)
+      FROM listing_attribute_values value
+      JOIN category_attributes attr ON attr.id = value.category_attribute_id
+      WHERE value.listing_id = l.id
+    ), '[]') AS attributes,
     '[]'::json AS variants
   FROM marketplace_listings l
   JOIN marketplace_sellers s ON s.id = l.seller_id
   JOIN categories c ON c.id = l.category_id
+  LEFT JOIN categories parent ON parent.id = c.parent_category_id
 `;
 
 async function listPublishedListings({ search, category, page, limit, offset }) {
@@ -33,14 +51,14 @@ async function listPublishedListings({ search, category, page, limit, offset }) 
     AND c.is_active = TRUE
     AND c.allow_seller_listings = TRUE
     AND ($1 = '%%' OR l.title ILIKE $1 OR l.description ILIKE $1 OR c.name ILIKE $1 OR s.business_name ILIKE $1)
-    AND ($2 = '' OR c.slug = $2 OR c.id::text = $2)
+    AND ($2 = '' OR c.slug = $2 OR c.id::text = $2 OR parent.slug = $2 OR parent.id::text = $2)
   `;
 
   const [items, count] = await Promise.all([
     query(
       `${publicListingSelect}
        WHERE ${where}
-       GROUP BY l.id, c.name, c.slug, s.business_name, s.full_name, s.email
+       GROUP BY l.id, c.name, c.slug, parent.id, parent.name, parent.slug, s.business_name, s.full_name, s.email
        ORDER BY l.is_featured DESC, l.published_at DESC NULLS LAST, l.created_at DESC
        LIMIT $3 OFFSET $4`,
       params
@@ -50,6 +68,7 @@ async function listPublishedListings({ search, category, page, limit, offset }) 
        FROM marketplace_listings l
        JOIN marketplace_sellers s ON s.id = l.seller_id
        JOIN categories c ON c.id = l.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
        WHERE ${where}`,
       params.slice(0, 2)
     )
@@ -75,7 +94,7 @@ async function findPublishedListingBySlug(slug) {
        AND s.seller_status = 'active'
        AND c.is_active = TRUE
        AND c.allow_seller_listings = TRUE
-     GROUP BY l.id, c.name, c.slug, s.business_name, s.full_name, s.email`,
+     GROUP BY l.id, c.name, c.slug, parent.id, parent.name, parent.slug, s.business_name, s.full_name, s.email`,
     [slug]
   );
   return rows[0];
@@ -124,10 +143,11 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
   `;
   const [items, count] = await Promise.all([
     query(
-      `SELECT l.*, c.name AS category_name,
+      `SELECT l.*, c.name AS category_name, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
         (SELECT image_url FROM marketplace_listing_images image WHERE image.listing_id = l.id ORDER BY sort_order, created_at LIMIT 1) AS main_image_url
        FROM marketplace_listings l
        JOIN categories c ON c.id = l.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
        WHERE ${where}
        ORDER BY l.updated_at DESC
        LIMIT $4 OFFSET $5`,
@@ -137,6 +157,7 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
       `SELECT COUNT(*)::int AS total
        FROM marketplace_listings l
        JOIN categories c ON c.id = l.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
        WHERE ${where}`,
       params.slice(0, 3)
     )
@@ -146,14 +167,17 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
 
 async function getSellerListing(sellerId, listingId) {
   const { rows } = await query(
-    `SELECT l.*, c.name AS category_name,
+    `SELECT l.*, c.name AS category_name, parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
+      COALESCE((SELECT json_agg(json_build_object('id', value.id, 'category_attribute_id', attr.id, 'name', attr.name, 'key', attr.key, 'input_type', attr.input_type, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)
+        FROM listing_attribute_values value JOIN category_attributes attr ON attr.id = value.category_attribute_id WHERE value.listing_id = l.id), '[]') AS attributes,
       '[]'::json AS variants
      FROM marketplace_listings l
      JOIN categories c ON c.id = l.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
      WHERE l.id = $1 AND l.seller_id = $2 AND l.deleted_at IS NULL
-     GROUP BY l.id, c.name`,
+     GROUP BY l.id, c.name, parent.id, parent.name, parent.slug`,
     [listingId, sellerId]
   );
   return rows[0];
@@ -274,16 +298,20 @@ async function submitForReview(sellerId, listingId) {
 async function getAdminListing(id) {
   const { rows } = await query(
     `SELECT l.*, c.name AS category_name, c.slug AS category_slug,
+      parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
       s.email AS seller_email, s.phone_number AS seller_phone, s.business_name,
       COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
+      COALESCE((SELECT json_agg(json_build_object('id', value.id, 'category_attribute_id', attr.id, 'name', attr.name, 'key', attr.key, 'input_type', attr.input_type, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)
+        FROM listing_attribute_values value JOIN category_attributes attr ON attr.id = value.category_attribute_id WHERE value.listing_id = l.id), '[]') AS attributes,
       '[]'::json AS variants
      FROM marketplace_listings l
      JOIN marketplace_sellers s ON s.id = l.seller_id
      JOIN categories c ON c.id = l.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
      WHERE l.id = $1 AND l.deleted_at IS NULL
-     GROUP BY l.id, c.name, c.slug, s.email, s.phone_number, s.business_name, s.full_name`,
+     GROUP BY l.id, c.name, c.slug, parent.id, parent.name, parent.slug, s.email, s.phone_number, s.business_name, s.full_name`,
     [id]
   );
   return rows[0];

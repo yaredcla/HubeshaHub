@@ -179,8 +179,9 @@ async function generateListingDraft(sellerId, body) {
   }
 
   const categories = await categoryRepository.listSellerCategories();
+  const categoryList = categories.flatMap((category) => [category, ...(category.children || [])]);
   try {
-    const suggestion = await callGemini(data, categories);
+    const suggestion = await callGemini(data, categoryList);
     await aiRepository.createAiLog({
       sellerId,
       listingId: data.listing_id || null,

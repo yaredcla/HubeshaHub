@@ -22,6 +22,7 @@ router.delete("/notifications/read", requireSameOrigin, sellerController.deleteR
 router.patch("/notifications/:id/read", requireSameOrigin, sellerController.markNotificationRead);
 router.delete("/notifications/:id", requireSameOrigin, sellerController.deleteNotification);
 router.get("/categories", requireSellerOnboarding, requireActiveSeller, sellerController.categories);
+router.get("/categories/:id/attributes", requireSellerOnboarding, requireActiveSeller, sellerController.categoryAttributes);
 router.get("/ai/status", requireSellerOnboarding, requireActiveSeller, sellerController.aiStatus);
 router.post("/ai/generate-listing", requireSellerOnboarding, requireActiveSeller, requireSameOrigin, aiListingLimiter, sellerController.generateListingWithAi);
 router.get("/category-requests", requireSellerOnboarding, requireActiveSeller, sellerController.listCategoryRequests);

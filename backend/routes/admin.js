@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const { query, pool } = require("../config/db");
 const { requireAuth, requireSuperAdmin } = require("../middleware/auth");
 const notificationService = require("../marketplace/services/notificationService");
+const categoryRepository = require("../marketplace/repositories/categoryRepository");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -20,6 +21,86 @@ function slugify(value) {
 
 function bool(value) {
   return value === true || value === "true" || value === 1 || value === "1";
+}
+
+function cleanText(value, max = 500) {
+  return String(value || "").trim().replace(/\s+/g, " ").slice(0, max);
+}
+
+function cleanUrl(value) {
+  const url = cleanText(value, 1000);
+  if (!url) return "";
+  if (!isValidExternalUrl(url)) {
+    const error = new Error("Image, icon, banner, and SEO URLs must be valid http or https URLs.");
+    error.status = 400;
+    throw error;
+  }
+  return url;
+}
+
+function normalizeAttributeKey(value) {
+  return cleanText(value, 80).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function parseAttributeOptions(value) {
+  if (Array.isArray(value)) return value.map((item) => cleanText(item, 80)).filter(Boolean).slice(0, 50);
+  return String(value || "")
+    .split(/\r?\n|,/)
+    .map((item) => cleanText(item, 80))
+    .filter(Boolean)
+    .slice(0, 50);
+}
+
+function validateAttributePayload(body = {}) {
+  const inputTypes = new Set(["text", "number", "select", "multi_select", "boolean"]);
+  const data = {
+    name: cleanText(body.name, 120),
+    key: normalizeAttributeKey(body.key || body.name),
+    input_type: cleanText(body.input_type || "text", 40),
+    is_required: bool(body.is_required),
+    is_filterable: bool(body.is_filterable),
+    is_searchable: body.is_searchable === undefined ? true : bool(body.is_searchable),
+    display_order: Number(body.display_order) || 0,
+    options: parseAttributeOptions(body.options ?? body.options_json),
+    is_active: body.is_active === undefined ? true : bool(body.is_active)
+  };
+  const fields = {};
+  if (!data.name) fields.name = "Attribute name is required.";
+  if (!data.key) fields.key = "Attribute key is required.";
+  if (!inputTypes.has(data.input_type)) fields.input_type = "Invalid attribute input type.";
+  if (["select", "multi_select"].includes(data.input_type) && !data.options.length) fields.options = "Select attributes need at least one option.";
+  if (!["select", "multi_select"].includes(data.input_type)) data.options = [];
+  if (Object.keys(fields).length) {
+    const error = new Error("Category attribute validation failed.");
+    error.status = 400;
+    error.fields = fields;
+    throw error;
+  }
+  return data;
+}
+
+async function normalizeCategoryPayload(body = {}, existingId = null) {
+  const data = {
+    name: cleanText(body.name, 140),
+    description: cleanText(body.description, 1200),
+    image_url: cleanUrl(body.image_url),
+    icon_url: cleanUrl(body.icon_url),
+    banner_url: cleanUrl(body.banner_url),
+    parent_category_id: cleanText(body.parent_category_id, 80) || null,
+    display_order: Number(body.display_order) || 0,
+    sort_order: Number(body.sort_order) || Number(body.display_order) || 0,
+    is_featured: bool(body.is_featured),
+    is_active: body.is_active === undefined ? true : bool(body.is_active),
+    seo_title: cleanText(body.seo_title, 180),
+    seo_description: cleanText(body.seo_description, 300)
+  };
+  if (!data.name) {
+    const error = new Error("Category name is required.");
+    error.status = 400;
+    throw error;
+  }
+  await categoryRepository.assertValidParent(existingId, data.parent_category_id);
+  return data;
 }
 
 function isValidExternalUrl(url) {
@@ -318,7 +399,18 @@ router.delete("/carts/:id", requireSuperAdmin, async (req, res, next) => {
 
 router.get("/categories", async (req, res, next) => {
   try {
-    const { rows } = await query("SELECT * FROM categories ORDER BY display_order, name");
+    const { rows } = await query(`
+      SELECT c.*,
+        parent.name AS parent_category_name,
+        parent.slug AS parent_category_slug,
+        (SELECT COUNT(*)::int FROM categories child WHERE child.parent_category_id = c.id AND child.deleted_at IS NULL) AS child_count,
+        (SELECT COUNT(*)::int FROM products p WHERE p.category_id = c.id) AS product_count,
+        (SELECT COUNT(*)::int FROM marketplace_listings l WHERE l.category_id = c.id AND l.deleted_at IS NULL) AS listing_count
+      FROM categories c
+      LEFT JOIN categories parent ON parent.id = c.parent_category_id
+      WHERE c.deleted_at IS NULL
+      ORDER BY c.display_order, c.sort_order, c.name
+    `);
     res.json(rows);
   } catch (error) {
     next(error);
@@ -327,14 +419,13 @@ router.get("/categories", async (req, res, next) => {
 
 router.post("/categories", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true } = req.body;
-    if (!name) return res.status(400).json({ message: "Category name is required." });
-    const slug = await uniqueSlug("categories", name);
+    const data = await normalizeCategoryPayload(req.body);
+    const slug = await uniqueSlug("categories", data.name);
     const { rows } = await query(
-      `INSERT INTO categories (name, slug, description, image_url, display_order, sort_order, is_featured, is_active, allow_seller_listings)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO categories (name, slug, description, image_url, icon_url, banner_url, parent_category_id, display_order, sort_order, is_featured, is_active, allow_seller_listings, seo_title, seo_description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), true]
+      [data.name, slug, data.description, data.image_url, data.icon_url, data.banner_url, data.parent_category_id, data.display_order, data.sort_order, data.is_featured, data.is_active, true, data.seo_title, data.seo_description]
     );
     res.status(201).json(rows[0]);
   } catch (error) {
@@ -344,16 +435,16 @@ router.post("/categories", async (req, res, next) => {
 
 router.put("/categories/:id", async (req, res, next) => {
   try {
-    const { name, description = "", image_url = "", display_order = 0, sort_order = 0, is_featured = false, is_active = true } = req.body;
-    if (!name) return res.status(400).json({ message: "Category name is required." });
-    const slug = await uniqueSlug("categories", name, req.params.id);
+    const data = await normalizeCategoryPayload(req.body, req.params.id);
+    const slug = await uniqueSlug("categories", data.name, req.params.id);
     const { rows } = await query(
       `UPDATE categories
-       SET name = $1, slug = $2, description = $3, image_url = $4, display_order = $5, sort_order = $6,
-         is_featured = $7, is_active = $8, allow_seller_listings = $9, updated_at = NOW()
-       WHERE id = $10
+       SET name = $1, slug = $2, description = $3, image_url = $4, icon_url = $5, banner_url = $6,
+         parent_category_id = $7, display_order = $8, sort_order = $9, is_featured = $10,
+         is_active = $11, allow_seller_listings = $12, seo_title = $13, seo_description = $14, updated_at = NOW()
+       WHERE id = $15
        RETURNING *`,
-      [name.trim(), slug, description.trim(), image_url.trim(), Number(display_order) || 0, Number(sort_order) || 0, bool(is_featured), bool(is_active), true, req.params.id]
+      [data.name, slug, data.description, data.image_url, data.icon_url, data.banner_url, data.parent_category_id, data.display_order, data.sort_order, data.is_featured, data.is_active, true, data.seo_title, data.seo_description, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ message: "Category not found." });
     res.json(rows[0]);
@@ -368,10 +459,11 @@ router.delete("/categories/:id", async (req, res, next) => {
       `SELECT
         (SELECT COUNT(*)::int FROM products WHERE category_id = $1) AS product_count,
         (SELECT COUNT(*)::int FROM marketplace_listings WHERE category_id = $1) AS listing_count,
-        (SELECT COUNT(*)::int FROM marketplace_category_requests WHERE category_id = $1) AS request_count`,
+        (SELECT COUNT(*)::int FROM marketplace_category_requests WHERE category_id = $1) AS request_count,
+        (SELECT COUNT(*)::int FROM categories WHERE parent_category_id = $1 AND deleted_at IS NULL) AS child_count`,
       [req.params.id]
     );
-    const used = Number(usage.rows[0].product_count) + Number(usage.rows[0].listing_count) + Number(usage.rows[0].request_count);
+    const used = Number(usage.rows[0].product_count) + Number(usage.rows[0].listing_count) + Number(usage.rows[0].request_count) + Number(usage.rows[0].child_count);
     if (used > 0) {
       const { rows } = await query(
         `UPDATE categories
@@ -386,6 +478,47 @@ router.delete("/categories/:id", async (req, res, next) => {
     const { rowCount } = await query("DELETE FROM categories WHERE id = $1", [req.params.id]);
     if (!rowCount) return res.status(404).json({ message: "Category not found." });
     return res.json({ action: "deleted" });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/categories/:id/attributes", async (req, res, next) => {
+  try {
+    const category = await categoryRepository.getCategoryById(req.params.id);
+    if (!category) return res.status(404).json({ message: "Category not found." });
+    res.json(await categoryRepository.listAttributes(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/categories/:id/attributes", async (req, res, next) => {
+  try {
+    const category = await categoryRepository.getCategoryById(req.params.id);
+    if (!category) return res.status(404).json({ message: "Category not found." });
+    const attribute = await categoryRepository.createAttribute(req.params.id, validateAttributePayload(req.body));
+    res.status(201).json(attribute);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/categories/:categoryId/attributes/:attributeId", async (req, res, next) => {
+  try {
+    const attribute = await categoryRepository.updateAttribute(req.params.categoryId, req.params.attributeId, validateAttributePayload(req.body));
+    if (!attribute) return res.status(404).json({ message: "Category attribute not found." });
+    res.json(attribute);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/categories/:categoryId/attributes/:attributeId", async (req, res, next) => {
+  try {
+    const attribute = await categoryRepository.disableAttribute(req.params.categoryId, req.params.attributeId);
+    if (!attribute) return res.status(404).json({ message: "Category attribute not found." });
+    res.json(attribute);
   } catch (error) {
     next(error);
   }

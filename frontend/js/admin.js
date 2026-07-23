@@ -569,6 +569,7 @@ const Admin = (() => {
     shell("categories");
     const view = document.querySelector("[data-view]");
     const rows = await request("/api/admin/categories");
+    const topLevel = rows.filter((row) => !row.parent_category_id);
     view.innerHTML = `
       <div class="panel">
         <h2>Category</h2>
@@ -576,19 +577,50 @@ const Admin = (() => {
           <input type="hidden" name="id">
           <div class="grid">
             <label>Name <input class="field" name="name" required></label>
+            <label>Parent category <select class="field" name="parent_category_id"><option value="">Top-level category</option>${topLevel.map((category) => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select></label>
             <label>Order <input class="field" name="display_order" type="number" value="0"></label>
             <label>Marketplace Order <input class="field" name="sort_order" type="number" value="0"></label>
             <label>Image URL <input class="field" name="image_url"></label>
             <label>Upload Image <input class="field" data-upload type="file" accept="image/*"></label>
+            <label>Icon URL <input class="field" name="icon_url"></label>
+            <label>Upload Icon <input class="field" data-icon-upload type="file" accept="image/*"></label>
+            <label>Banner URL <input class="field" name="banner_url"></label>
+            <label>Upload Banner <input class="field" data-banner-upload type="file" accept="image/*"></label>
           </div>
           <label style="margin-top:14px">Description <textarea class="field" name="description"></textarea></label>
+          <div class="grid" style="margin-top:14px">
+            <label>SEO title <input class="field" name="seo_title" maxlength="180"></label>
+            <label>SEO description <textarea class="field" name="seo_description" maxlength="300"></textarea></label>
+          </div>
           <label style="margin-top:14px"><span><input type="checkbox" name="is_featured" value="true"> Featured on homepage</span></label>
           <label style="margin-top:10px"><span><input type="checkbox" name="is_active" value="true" checked> Active</span></label>
           <p class="muted">Active categories are available for sellers when they create marketplace listings.</p>
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Category</button><button class="btn secondary" data-clear type="button">Clear</button></div>
         </form>
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Description</th><th>Featured</th><th>Active</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
+      <div class="panel" data-attribute-panel hidden>
+        <h2>Category Attributes</h2>
+        <p class="muted">Attributes help sellers enter category-specific details. Existing listings continue working if no attributes are configured.</p>
+        <form data-attribute-form>
+          <input type="hidden" name="id">
+          <div class="grid">
+            <label>Name <input class="field" name="name" placeholder="Brand" required></label>
+            <label>Key <input class="field" name="key" placeholder="brand"></label>
+            <label>Input type <select class="field" name="input_type"><option value="text">Text</option><option value="number">Number</option><option value="select">Select</option><option value="multi_select">Multi-select</option><option value="boolean">Yes/No</option></select></label>
+            <label>Order <input class="field" name="display_order" type="number" value="0"></label>
+          </div>
+          <label style="margin-top:14px">Options <textarea class="field" name="options" placeholder="One option per line for select fields"></textarea></label>
+          <div class="actions" style="margin-top:14px">
+            <label><span><input type="checkbox" name="is_required" value="true"> Required before review</span></label>
+            <label><span><input type="checkbox" name="is_filterable" value="true"> Filterable</span></label>
+            <label><span><input type="checkbox" name="is_searchable" value="true" checked> Searchable</span></label>
+            <label><span><input type="checkbox" name="is_active" value="true" checked> Active</span></label>
+          </div>
+          <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Attribute</button><button class="btn secondary" data-clear-attribute type="button">Clear</button></div>
+        </form>
+        <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Name</th><th>Type</th><th>Options</th><th>Required</th><th>Active</th><th></th></tr></thead><tbody data-attribute-rows></tbody></table></div>
+      </div>
+      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Parent</th><th>Order</th><th>Featured</th><th>Active</th><th>Children</th><th>Listings</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
     renderCategoryRows(rows);
     bindCategoryForm(rows);
   }
@@ -596,23 +628,48 @@ const Admin = (() => {
   function renderCategoryRows(rows) {
     document.querySelector("[data-rows]").innerHTML = rows.map((row) => `
       <tr>
-        <td><img class="thumb" src="${row.image_url || ""}" alt=""></td>
-        <td>${row.name}</td><td>${row.description}</td><td>${row.is_featured ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td>
+        <td><img class="thumb" src="${row.icon_url || row.image_url || ""}" alt=""></td>
+        <td>${row.parent_category_id ? `<span class="muted">Subcategory</span><br>` : `<span class="muted">Top-level</span><br>`}${esc(row.name)}${row.description ? `<br><span class="muted">${esc(row.description)}</span>` : ""}</td>
+        <td>${esc(row.parent_category_name || "")}</td><td>${Number(row.display_order || 0)}</td><td>${row.is_featured ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td><td>${Number(row.child_count || 0)}</td><td>${Number(row.listing_count || 0)}</td>
         <td class="actions"><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
       </tr>`).join("");
   }
 
   function bindCategoryForm(rows) {
     const form = document.querySelector("[data-form]");
-    document.querySelector("[data-clear]").onclick = () => form.reset();
+    const attributePanel = document.querySelector("[data-attribute-panel]");
+    let selectedCategoryId = "";
+    document.querySelector("[data-clear]").onclick = () => {
+      form.reset();
+      [...form.elements.parent_category_id.options].forEach((option) => {
+        option.disabled = false;
+      });
+      form.elements.id.value = "";
+      form.elements.is_active.checked = true;
+      form.elements.is_featured.checked = false;
+      selectedCategoryId = "";
+      attributePanel.hidden = true;
+    };
+    async function loadAttributes(categoryId) {
+      selectedCategoryId = categoryId;
+      attributePanel.hidden = !categoryId;
+      if (!categoryId) return;
+      const rows = await request(`/api/admin/categories/${categoryId}/attributes`);
+      renderAttributeRows(rows);
+      bindAttributeForm(rows);
+    }
     document.querySelectorAll("[data-edit]").forEach((button) => button.onclick = () => {
       const row = rows.find((item) => item.id === button.dataset.edit);
+      [...form.elements.parent_category_id.options].forEach((option) => {
+        option.disabled = option.value === row.id;
+      });
       Object.entries(row).forEach(([key, value]) => {
         if (form.elements[key] && form.elements[key].type !== "checkbox") form.elements[key].value = value ?? "";
       });
       form.elements.id.value = row.id;
       form.elements.is_featured.checked = row.is_featured;
       form.elements.is_active.checked = row.is_active;
+      loadAttributes(row.id).catch((error) => toast(error.message, "error"));
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this category? Used categories will be deactivated instead of removed.")) return;
@@ -635,10 +692,14 @@ const Admin = (() => {
           const button = form.querySelector('button[type="submit"]');
           await withButtonLoading(button, form.elements.id.value ? "Updating..." : "Saving...", async () => {
             const image = await uploadImage(document.querySelector("[data-upload]"));
+            const icon = await uploadImage(document.querySelector("[data-icon-upload]"));
+            const banner = await uploadImage(document.querySelector("[data-banner-upload]"));
             const body = values(form);
             body.is_featured = form.elements.is_featured.checked;
             body.is_active = form.elements.is_active.checked;
             if (image) body.image_url = image;
+            if (icon) body.icon_url = icon;
+            if (banner) body.banner_url = banner;
             await request(`/api/admin/categories${body.id ? `/${body.id}` : ""}`, {
               method: body.id ? "PUT" : "POST",
               body: JSON.stringify(body)
@@ -1508,6 +1569,73 @@ const Admin = (() => {
         toast(error.message, "error");
       }
     };
+    function renderAttributeRows(rows) {
+      document.querySelector("[data-attribute-rows]").innerHTML = rows.map((row) => {
+        const options = Array.isArray(row.options) ? row.options : [];
+        return `<tr><td>${esc(row.name)}<br><span class="muted">${esc(row.key)}</span></td><td>${esc(row.input_type)}</td><td>${esc(options.join(", "))}</td><td>${row.is_required ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td><td class="actions"><button class="btn secondary" data-edit-attribute="${esc(row.id)}">Edit</button><button class="btn danger" data-delete-attribute="${esc(row.id)}">Disable</button></td></tr>`;
+      }).join("") || `<tr><td colspan="6">No attributes configured.</td></tr>`;
+    }
+    function bindAttributeForm(rows) {
+      const attrForm = document.querySelector("[data-attribute-form]");
+      document.querySelector("[data-clear-attribute]").onclick = () => {
+        attrForm.reset();
+        attrForm.elements.id.value = "";
+        attrForm.elements.is_searchable.checked = true;
+        attrForm.elements.is_active.checked = true;
+      };
+      document.querySelectorAll("[data-edit-attribute]").forEach((button) => button.onclick = () => {
+        const row = rows.find((item) => item.id === button.dataset.editAttribute);
+        attrForm.elements.id.value = row.id;
+        attrForm.elements.name.value = row.name || "";
+        attrForm.elements.key.value = row.key || "";
+        attrForm.elements.input_type.value = row.input_type || "text";
+        attrForm.elements.display_order.value = row.display_order || 0;
+        attrForm.elements.options.value = Array.isArray(row.options) ? row.options.join("\n") : "";
+        attrForm.elements.is_required.checked = row.is_required;
+        attrForm.elements.is_filterable.checked = row.is_filterable;
+        attrForm.elements.is_searchable.checked = row.is_searchable;
+        attrForm.elements.is_active.checked = row.is_active;
+      });
+      document.querySelectorAll("[data-delete-attribute]").forEach((button) => button.onclick = async () => {
+        if (!confirm("Disable this category attribute? Existing listing values will be preserved.")) return;
+        try {
+          await withButtonLoading(button, "Disabling...", async () => {
+            await request(`/api/admin/categories/${selectedCategoryId}/attributes/${button.dataset.deleteAttribute}`, { method: "DELETE" });
+            toast("Attribute disabled.");
+            await loadAttributes(selectedCategoryId);
+          });
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      });
+      attrForm.onsubmit = async (event) => {
+        event.preventDefault();
+        if (!selectedCategoryId) return toast("Select a category first.", "error");
+        const button = attrForm.querySelector('button[type="submit"]');
+        try {
+          await withButtonLoading(button, attrForm.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const body = values(attrForm);
+            body.options = attrForm.elements.options.value;
+            body.is_required = attrForm.elements.is_required.checked;
+            body.is_filterable = attrForm.elements.is_filterable.checked;
+            body.is_searchable = attrForm.elements.is_searchable.checked;
+            body.is_active = attrForm.elements.is_active.checked;
+            await request(`/api/admin/categories/${selectedCategoryId}/attributes${body.id ? `/${body.id}` : ""}`, {
+              method: body.id ? "PUT" : "POST",
+              body: JSON.stringify(body)
+            });
+            toast(`Attribute ${body.id ? "updated" : "created"} successfully.`);
+            attrForm.reset();
+            attrForm.elements.id.value = "";
+            attrForm.elements.is_searchable.checked = true;
+            attrForm.elements.is_active.checked = true;
+            await loadAttributes(selectedCategoryId);
+          });
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      };
+    }
   }
 
   async function admins() {

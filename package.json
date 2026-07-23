@@ -13,6 +13,8 @@
     "verify:marketplace-phase2": "node backend/scripts/verify-marketplace-phase1.js",
     "marketplace:expire-listings": "node backend/scripts/expire-marketplace-listings.js",
     "marketplace:backfill-search-embeddings": "node backend/scripts/backfill-marketplace-search-embeddings.js",
+    "marketplace:seed-categories": "node backend/scripts/seed-marketplace-categories.js",
+    "marketplace:seed-category-attributes": "node backend/scripts/seed-marketplace-category-attributes.js",
     "test": "node --test scripts/*.test.js"
   },
   "keywords": [

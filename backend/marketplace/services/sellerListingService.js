@@ -43,6 +43,84 @@ function validationError(fields) {
   return error;
 }
 
+function attributeValuePresent(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "boolean") return true;
+  return value !== null && value !== undefined && String(value).trim() !== "";
+}
+
+function normalizeAttributeInput(body = {}) {
+  const raw = body.attributes || body.attribute_values || {};
+  if (Array.isArray(raw)) {
+    return Object.fromEntries(raw.map((item) => [item.key || item.category_attribute_id, item.value]).filter(([key]) => key));
+  }
+  return raw && typeof raw === "object" ? raw : {};
+}
+
+async function validateListingAttributes(categoryId, body = {}, { requireRequired = false } = {}) {
+  const definitions = await categoryRepository.listActiveAttributes(categoryId);
+  const submitted = normalizeAttributeInput(body);
+  const fields = {};
+  const values = [];
+  for (const definition of definitions) {
+    const rawValue = submitted[definition.key] ?? submitted[definition.id];
+    if (definition.is_required && requireRequired && !attributeValuePresent(rawValue)) {
+      fields[`attributes.${definition.key}`] = `${definition.name} is required.`;
+      continue;
+    }
+    if (!attributeValuePresent(rawValue)) continue;
+    const record = { category_attribute_id: definition.id };
+    const options = Array.isArray(definition.options) ? definition.options : [];
+    if (definition.input_type === "number") {
+      const number = Number(rawValue);
+      if (!Number.isFinite(number)) {
+        fields[`attributes.${definition.key}`] = `${definition.name} must be a number.`;
+        continue;
+      }
+      record.value_number = number;
+    } else if (definition.input_type === "boolean") {
+      record.value_boolean = rawValue === true || rawValue === "true" || rawValue === "1" || rawValue === 1;
+    } else if (definition.input_type === "select") {
+      const value = String(rawValue).trim();
+      if (!options.includes(value)) {
+        fields[`attributes.${definition.key}`] = `${definition.name} must use an allowed option.`;
+        continue;
+      }
+      record.value_text = value;
+    } else if (definition.input_type === "multi_select") {
+      const selected = (Array.isArray(rawValue) ? rawValue : String(rawValue).split(","))
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .slice(0, 50);
+      const invalid = selected.find((item) => !options.includes(item));
+      if (invalid) {
+        fields[`attributes.${definition.key}`] = `${definition.name} contains an option that is not allowed.`;
+        continue;
+      }
+      record.value_json = selected;
+    } else {
+      record.value_text = String(rawValue).trim().slice(0, 1000);
+    }
+    values.push(record);
+  }
+  if (Object.keys(fields).length) throw validationError(fields);
+  return values;
+}
+
+async function assertRequiredSavedAttributes(listing) {
+  const definitions = await categoryRepository.listActiveAttributes(listing.category_id);
+  const values = await categoryRepository.getListingAttributeValues(listing.id);
+  const byAttributeId = new Map(values.map((value) => [value.category_attribute_id, value]));
+  const fields = {};
+  for (const definition of definitions.filter((item) => item.is_required)) {
+    const value = byAttributeId.get(definition.id);
+    if (!value || !attributeValuePresent(value.value_text ?? value.value_number ?? value.value_boolean ?? value.value_json)) {
+      fields[`attributes.${definition.key}`] = `${definition.name} is required.`;
+    }
+  }
+  if (Object.keys(fields).length) throw validationError(fields);
+}
+
 async function listSellerListings(sellerId, query) {
   const pagination = parsePagination(query);
   return listingRepository.listSellerListings({
@@ -61,7 +139,9 @@ async function createListing(sellerId, body) {
   const { data, fields } = validateListing(body);
   if (Object.keys(fields).length) throw validationError(fields);
   await assertCategory(data.category_id);
+  const attributeValues = await validateListingAttributes(data.category_id, body);
   const listing = await listingRepository.createSellerListing(sellerId, data, await uniqueListingSlug(data.title));
+  if (attributeValues.length) await categoryRepository.saveListingAttributeValues(listing.id, attributeValues);
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "seller_created_listing_draft", entityType: "marketplace_listing", entityId: listing.id, metadata: {} });
   return listing;
 }
@@ -77,7 +157,9 @@ async function updateListing(sellerId, listingId, body) {
   const { data, fields } = validateListing(body);
   if (Object.keys(fields).length) throw validationError(fields);
   await assertCategory(data.category_id);
+  const attributeValues = await validateListingAttributes(data.category_id, body);
   const listing = await listingRepository.updateSellerListing(sellerId, listingId, data, await uniqueListingSlug(data.title, listingId));
+  if (attributeValues.length) await categoryRepository.saveListingAttributeValues(listing.id, attributeValues);
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "seller_updated_listing", entityType: "marketplace_listing", entityId: listing.id, metadata: {} });
   return listing;
 }
@@ -193,6 +275,7 @@ async function submitForReview(sellerId, listingId) {
   if (!listing.location) fields.location = "Location is required.";
   if (!listing.images?.length) fields.images = "Primary image is required.";
   if (Object.keys(fields).length) throw validationError(fields);
+  await assertRequiredSavedAttributes(listing);
   const updated = await listingRepository.submitForReview(sellerId, listingId);
   await auditService.recordAuditLog({ actorType: "seller", actorId: sellerId, action: "seller_submitted_listing_for_review", entityType: "marketplace_listing", entityId: listingId, metadata: {} });
   await notificationService.createMany([

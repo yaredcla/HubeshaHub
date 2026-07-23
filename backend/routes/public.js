@@ -13,6 +13,7 @@ function rowsToSettings(rows) {
 async function getProductBySlugOrId(value) {
   const { rows } = await query(
     `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+       parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
        COALESCE((
          SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
          FROM product_images pi
@@ -35,8 +36,9 @@ async function getProductBySlugOrId(value) {
        ), '[]') AS variants
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
      WHERE p.is_visible = TRUE AND (p.slug = $1 OR p.id::text = $1)
-     GROUP BY p.id, c.name, c.slug`,
+     GROUP BY p.id, c.name, c.slug, parent.id, parent.name, parent.slug`,
     [value]
   );
   return rows[0];
@@ -89,12 +91,19 @@ router.get("/categories", async (req, res, next) => {
   try {
     const search = `%${(req.query.search || "").trim()}%`;
     const { rows } = await query(
-      `SELECT c.*,
-        COUNT(p.id)::int AS product_count
+      `SELECT c.*, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
+        COUNT(DISTINCT p.id)::int AS direct_product_count,
+        COUNT(DISTINCT child_p.id)::int AS child_product_count,
+        (COUNT(DISTINCT p.id) + COUNT(DISTINCT child_p.id))::int AS product_count
        FROM categories c
+       LEFT JOIN categories parent ON parent.id = c.parent_category_id
+       LEFT JOIN categories child ON child.parent_category_id = c.id AND child.is_active = TRUE
        LEFT JOIN products p ON p.category_id = c.id AND p.is_visible = TRUE
-       WHERE ($1 = '%%' OR c.name ILIKE $1 OR c.description ILIKE $1)
-       GROUP BY c.id
+       LEFT JOIN products child_p ON child_p.category_id = child.id AND child_p.is_visible = TRUE
+       WHERE c.is_active = TRUE
+         AND c.deleted_at IS NULL
+         AND ($1 = '%%' OR c.name ILIKE $1 OR c.description ILIKE $1 OR parent.name ILIKE $1)
+       GROUP BY c.id, parent.id
        ORDER BY c.display_order, c.name`,
       [search]
     );
@@ -117,8 +126,8 @@ router.get("/products", async (req, res, next) => {
     const params = [search, category, featuredOnly, newOnly, limit, offset];
     const where = `
       p.is_visible = TRUE
-      AND ($1 = '%%' OR p.name ILIKE $1 OR p.description ILIKE $1 OR c.name ILIKE $1)
-      AND ($2 = '' OR c.slug = $2 OR c.id::text = $2)
+      AND ($1 = '%%' OR p.name ILIKE $1 OR p.description ILIKE $1 OR c.name ILIKE $1 OR parent.name ILIKE $1)
+      AND ($2 = '' OR c.slug = $2 OR c.id::text = $2 OR parent.slug = $2 OR parent.id::text = $2)
       AND ($3 = FALSE OR p.is_featured = TRUE)
       AND ($4 = FALSE OR p.is_new_arrival = TRUE)
     `;
@@ -126,6 +135,7 @@ router.get("/products", async (req, res, next) => {
     const [items, count] = await Promise.all([
       query(
         `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+          parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
           COALESCE((
             SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
             FROM product_images pi
@@ -138,8 +148,9 @@ router.get("/products", async (req, res, next) => {
           ), '[]') AS variants
          FROM products p
          LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_category_id
          WHERE ${where}
-         GROUP BY p.id, c.name, c.slug
+         GROUP BY p.id, c.name, c.slug, parent.id, parent.name, parent.slug
          ORDER BY p.created_at DESC
          LIMIT $5 OFFSET $6`,
         params
@@ -148,6 +159,7 @@ router.get("/products", async (req, res, next) => {
         `SELECT COUNT(*)::int AS total
          FROM products p
          LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories parent ON parent.id = c.parent_category_id
          WHERE ${where}`,
         params.slice(0, 4)
       )

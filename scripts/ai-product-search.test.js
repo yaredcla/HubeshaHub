@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  normalizeListingDocument,
   normalizeInterpretedFilters,
   validateSearchPayload,
   validateVector
@@ -51,4 +52,16 @@ test("rejects invalid embedding dimensions", () => {
 test("query injection text remains plain search data", () => {
   const { data } = validateSearchPayload({ query: "phone'; DROP TABLE marketplace_listings; --" });
   assert.equal(data.query, "phone'; DROP TABLE marketplace_listings; --");
+});
+
+test("listing search document includes category hierarchy and attributes", () => {
+  const document = normalizeListingDocument({
+    title: "Leather sneaker",
+    category_name: "Sneakers",
+    parent_category_name: "Shoes",
+    attributes: [{ name: "Color", key: "color", value_text: "White" }]
+  });
+  assert.match(document, /Parent Category: Shoes/);
+  assert.match(document, /Category: Sneakers/);
+  assert.match(document, /Attributes: Color: White/);
 });

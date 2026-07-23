@@ -761,7 +761,13 @@ async function initMarketplace() {
   const meta = document.querySelector("[data-ai-search-meta]");
   const chipWrap = document.querySelector("[data-ai-filter-chips]");
   const ignoredAiFilters = new Set();
-  categorySelect.innerHTML = `<option value="">All marketplace categories</option>${categories.map((c) => `<option value="${c.slug}">${escapeHtml(c.name)}</option>`).join("")}`;
+  categorySelect.innerHTML = `<option value="">All marketplace categories</option>${categories.map((c) => {
+    const children = c.children || [];
+    const parentOption = `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}</option>`;
+    return children.length
+      ? `${parentOption}${children.map((child) => `<option value="${escapeHtml(child.slug)}">&nbsp;&nbsp;${escapeHtml(child.name)}</option>`).join("")}`
+      : parentOption;
+  }).join("")}`;
   categorySelect.value = category;
 
   function interpretedChips(interpreted = {}) {
