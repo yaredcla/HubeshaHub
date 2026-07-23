@@ -41,10 +41,10 @@ app.use(helmet({
       imgSrc: ["'self'", "data:", "https:", "https://i.ytimg.com", "https://i9.ytimg.com", "https://www.gstatic.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      scriptSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://www.gstatic.com"],
-      connectSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
-      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
-      childSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"]
+      scriptSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://www.gstatic.com", "https://embed.tawk.to", "https://*.tawk.to"],
+      connectSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to", "wss://*.tawk.to"],
+      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to"],
+      childSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to"]
     }
   }
 }));
