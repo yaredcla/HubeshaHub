@@ -101,7 +101,7 @@ async function createPendingBatchPayment({ sellerId, listingIds, feePlan, refere
     }
     const invalidListing = listingRows.rows.find((listing) => {
       const deleted = "deleted_at" in listing && listing.deleted_at;
-      return listing.seller_id !== sellerId || deleted || !["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status) || listing.payment_status === "paid";
+      return listing.seller_id !== sellerId || deleted || listing.status !== "approved_for_payment" || listing.payment_status === "paid";
     });
     if (invalidListing) {
       throw Object.assign(new Error("One or more listings are not eligible for payment."), { status: 409 });
@@ -224,7 +224,7 @@ async function processSuccessfulBatchPayment(reference, verification) {
     if (!batch) throw Object.assign(new Error("Payment batch not found."), { status: 404 });
     if (batch.payment_status === "successful" && batch.publication_processed_at) {
       await client.query("COMMIT");
-      return { batch, alreadyProcessed: true, publishedCount: batch.listing_count };
+      return { batch, alreadyProcessed: true, publishedCount: batch.listing_count, listings: [] };
     }
 
     const listingRows = await client.query(
@@ -235,7 +235,7 @@ async function processSuccessfulBatchPayment(reference, verification) {
        FOR UPDATE OF l`,
       [batch.id]
     );
-    const invalid = listingRows.rows.find((listing) => !["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status) || listing.deleted_at);
+    const invalid = listingRows.rows.find((listing) => listing.status !== "approved_for_payment" || listing.deleted_at);
     if (invalid) {
       await client.query(
         `UPDATE marketplace_listing_payment_batches
@@ -257,11 +257,11 @@ async function processSuccessfulBatchPayment(reference, verification) {
     );
     await client.query(
       `UPDATE marketplace_listings l
-       SET status = CASE WHEN l.status = 'approved_for_payment' THEN 'published' ELSE 'ready_for_submission' END,
-         published_at = CASE WHEN l.status = 'approved_for_payment' THEN $1 ELSE l.published_at END,
-         expires_at = CASE WHEN l.status = 'approved_for_payment' THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE l.expires_at END,
-         is_featured = CASE WHEN l.status = 'approved_for_payment' THEN $3 ELSE l.is_featured END,
-         featured_until = CASE WHEN l.status = 'approved_for_payment' AND $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
+       SET status = 'published',
+         published_at = $1,
+         expires_at = $1::timestamptz + ($2::int * INTERVAL '1 day'),
+         is_featured = $3,
+         featured_until = CASE WHEN $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE l.featured_until END,
          payment_status = 'paid',
          payment_transaction_reference = $5,
          payment_fee_amount_etb = item.amount_etb,
@@ -274,7 +274,7 @@ async function processSuccessfulBatchPayment(reference, verification) {
       [new Date(), batch.duration_days, batch.is_featured_plan, batch.id, reference, verification.currency]
     );
     await client.query("COMMIT");
-    return { batch, published: true, publishedCount: listingRows.rows.length };
+    return { batch, published: true, publishedCount: listingRows.rows.length, listings: listingRows.rows };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -501,7 +501,7 @@ async function processSuccessfulPayment(reference, verification) {
       return { payment, listing, alreadyProcessed: true };
     }
 
-    if (!["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status)) {
+    if (listing.status !== "approved_for_payment") {
       await client.query(
         `UPDATE marketplace_listing_payments SET payment_status = 'failed', provider_status = $1, provider_response = $2, failure_reason = $3, updated_at = NOW()
          WHERE id = $4`,
@@ -520,11 +520,11 @@ async function processSuccessfulPayment(reference, verification) {
     );
     const updatedListing = await client.query(
       `UPDATE marketplace_listings
-       SET status = CASE WHEN status = 'approved_for_payment' THEN 'published' ELSE 'ready_for_submission' END,
-         published_at = CASE WHEN status = 'approved_for_payment' THEN $1 ELSE published_at END,
-         expires_at = CASE WHEN status = 'approved_for_payment' THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE expires_at END,
-         is_featured = CASE WHEN status = 'approved_for_payment' THEN $3 ELSE is_featured END,
-         featured_until = CASE WHEN status = 'approved_for_payment' AND $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
+       SET status = 'published',
+         published_at = $1,
+         expires_at = $1::timestamptz + ($2::int * INTERVAL '1 day'),
+         is_featured = $3,
+         featured_until = CASE WHEN $3 THEN $1::timestamptz + ($2::int * INTERVAL '1 day') ELSE featured_until END,
          payment_id = $4,
          payment_status = 'paid',
          payment_transaction_reference = $6,

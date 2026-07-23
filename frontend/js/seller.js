@@ -268,6 +268,47 @@ const SellerPortal = (() => {
     return error.message || "Payment could not be initialized. Please try again.";
   }
 
+  function listingStatusLabel(listing = {}) {
+    if (listing.payment_status === "pending") return "Payment Processing";
+    const labels = {
+      draft: "Draft",
+      pending_review: "Pending Review",
+      approved_for_payment: "Awaiting Payment",
+      published: "Published",
+      rejected: "Rejected",
+      expired: "Expired",
+      paused: "Paused",
+      sold: "Sold"
+    };
+    return labels[listing.status] || String(listing.status || "Draft").replaceAll("_", " ");
+  }
+
+  function listingStatusClass(listing = {}) {
+    if (listing.payment_status === "pending") return "status-processing";
+    const classes = {
+      draft: "status-draft",
+      pending_review: "status-review",
+      approved_for_payment: "status-awaiting",
+      published: "status-published",
+      rejected: "status-rejected",
+      expired: "status-expired",
+      paused: "status-draft",
+      sold: "status-published"
+    };
+    return classes[listing.status] || "status-draft";
+  }
+
+  function listingProgress(listing = {}) {
+    const active = listing.status === "published" || listing.payment_status === "paid"
+      ? 4
+      : listing.payment_status === "pending" || listing.status === "approved_for_payment"
+        ? 3
+        : listing.status === "pending_review"
+          ? 2
+          : 1;
+    return `<div class="listing-progress" aria-label="Listing progress">${["Draft", "Review", "Payment", "Published"].map((label, index) => `<span class="${index + 1 <= active ? "active" : ""}">${esc(label)}</span>`).join("")}</div>`;
+  }
+
   async function notificationRequest(path, options = {}) {
     const res = await fetch(`/api/marketplace/seller/notifications${path}`, {
       ...options,
@@ -545,7 +586,7 @@ const SellerPortal = (() => {
         <div class="grid">
           <input class="field" data-search placeholder="Search listings">
           <select class="field" data-status>
-            <option value="">All statuses</option><option value="draft">Draft</option><option value="ready_for_submission">Ready for Submission</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Approved for Payment</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="expired">Expired</option>
+            <option value="">All statuses</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Awaiting Payment</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="expired">Expired</option>
           </select>
         </div>
       </div><div data-listings></div>`);
@@ -563,12 +604,13 @@ const SellerPortal = (() => {
             <h3>${esc(item.title)}</h3>
             <p class="muted">${esc(item.category_name || "")}</p>
             <p><strong>${Number(item.price_etb).toLocaleString()} ETB</strong> | Stock ${item.stock_quantity}</p>
-            <p><span class="status">${esc(item.status)}</span></p>
-            <p class="muted">Payment: ${esc(item.payment_status || "unpaid")}</p>
+            <p><span class="status ${listingStatusClass(item)}">${esc(listingStatusLabel(item))}</span></p>
+            ${listingProgress(item)}
+            <p class="muted">Payment: ${esc(item.payment_status === "pending" ? "Payment Processing" : item.payment_status || "unpaid")}</p>
             ${item.rejection_reason ? `<p class="muted">${esc(item.rejection_reason)}</p>` : ""}
             <a class="btn secondary" href="edit-listing.html?id=${item.id}">Edit</a>
-            ${item.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(item.status) ? `<a class="btn" href="listing-payment.html?id=${item.id}">${item.payment_status === "pending" ? "Check Payment" : "Pay Listing Fee"}</a>` : ""}
-            ${item.payment_status === "paid" && ["ready_for_submission", "rejected"].includes(item.status) ? `<button class="btn" data-submit-listing="${item.id}" type="button">Submit Review</button>` : ""}
+            ${["draft", "rejected"].includes(item.status) ? `<button class="btn" data-submit-listing="${item.id}" type="button">Submit Review</button>` : ""}
+            ${item.payment_status !== "paid" && item.status === "approved_for_payment" ? `<a class="btn" href="listing-payment.html?id=${item.id}">${item.payment_status === "pending" ? "Check Payment" : "Pay Listing Fee"}</a>` : ""}
           </article>`).join("") || `<div class="panel">No listings found.</div>`}</div>
         <div class="panel"><button class="btn secondary" data-prev ${page <= 1 ? "disabled" : ""}>Previous</button> Page ${result.page} of ${result.totalPages || 1} <button class="btn secondary" data-next ${page >= result.totalPages ? "disabled" : ""}>Next</button></div>`;
       document.querySelector("[data-prev]")?.addEventListener("click", () => { page -= 1; load(); });
@@ -621,10 +663,10 @@ const SellerPortal = (() => {
         </div>
         <label>Description<textarea class="field" name="description" required>${esc(listing?.description || "")}</textarea></label>
         <button class="btn" type="submit">Save Draft</button>
-        ${id && listing?.payment_status === "paid" && ["ready_for_submission", "rejected"].includes(listing?.status) ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
+        ${id && ["draft", "rejected"].includes(listing?.status) ? `<button class="btn secondary" data-submit-review type="button">Submit for Review</button>` : ""}
       </form>
       ${id ? `<div class="panel" data-field-group="images" tabindex="-1"><h3>Images</h3><input class="field" data-images type="file" accept="image/*" multiple><button class="btn secondary" data-upload-images type="button">Upload Images</button><div class="grid">${(listing.images || []).map((image) => `<div><img src="${esc(image.url)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button class="btn danger" data-delete-image="${image.id}">Remove</button></div>`).join("")}</div></div>
-      <div class="panel"><h3>Listing fee</h3><p class="muted">Each listing requires one verified listing-fee payment before it can be submitted for review.</p><p><strong>Status:</strong> ${esc(listing.payment_status || "unpaid")}</p>${listing.payment_transaction_reference ? `<p class="muted">Reference: ${esc(listing.payment_transaction_reference)}</p>` : ""}${listing.payment_status === "paid" ? `<p class="success-text">Payment confirmed. Continue editing or submit this listing for review.</p>` : `<a class="btn secondary" href="listing-payment.html?id=${esc(id)}">${listing.payment_status === "pending" ? "Check payment status" : "Pay listing fee"}</a>`}</div>` : ""}`);
+      <div class="panel"><h3>Listing fee</h3><p class="muted">Submit your listing for admin review first. After admin approval, pay the listing fee to publish automatically.</p><p><strong>Status:</strong> ${esc(listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid")}</p>${listing.payment_transaction_reference ? `<p class="muted">Reference: ${esc(listing.payment_transaction_reference)}</p>` : ""}${listing.payment_status === "paid" ? `<p class="success-text">Payment confirmed. This listing is published.</p>` : listing.status === "approved_for_payment" ? `<a class="btn secondary" href="listing-payment.html?id=${esc(id)}">${listing.payment_status === "pending" ? "Check payment status" : "Pay listing fee"}</a>` : `<p class="muted">Payment opens after admin approval.</p>`}</div>` : ""}`);
     const form = document.querySelector("[data-listing-form]");
     form.condition.value = listing?.condition || "new";
     form.addEventListener("submit", async (event) => {
@@ -713,12 +755,12 @@ const SellerPortal = (() => {
       request("/api/marketplace/seller/fee-plans")
     ]);
     const fee = fees[0];
-    const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status));
+    const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && listing.status === "approved_for_payment");
     shell("payments", seller, `
-      <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Each listing requires one verified listing-fee payment before review submission. Pending payments can be checked without starting another charge.</p></div>
+      <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Pay only after Habesha Hub approves your listing. Once payment is verified, the listing publishes automatically.</p></div>
       <div class="panel">
         <h3>Listings needing payment</h3>
-        ${listings.map((listing) => `<label class="seller-check-row"><input type="radio" name="pay_listing" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB | Payment ${esc(listing.payment_status || "unpaid")}</span></span></label>`).join("") || `<p class="muted">No listings need payment.</p>`}
+        ${listings.map((listing) => `<label class="seller-check-row"><input type="radio" name="pay_listing" data-pay-listing value="${listing.id}" ${listing.id === id ? "checked" : ""}> <span><strong>${esc(listing.title)}</strong><br><span class="muted">${esc(listing.category_name || "")} | ${Number(listing.price_etb).toLocaleString()} ETB | ${esc(listingStatusLabel(listing))}</span></span></label>`).join("") || `<p class="muted">No approved listings need payment.</p>`}
       </div>
       ${fee ? `<div class="panel"><h3>Listing Fee</h3><p>${esc(fee.description || "One-time payment required for this listing.")}</p><p><strong>${Number(fee.price_etb).toLocaleString()} ETB per listing</strong></p><p class="muted" data-total-fee>Select one listing to continue.</p><button class="btn" data-pay>Pay with Chapa</button></div>` : `<div class="panel">No active listing fee is available.</div>`}`);
     function selectedIds() {
@@ -860,7 +902,7 @@ const SellerPortal = (() => {
       button.textContent = "Verifying...";
       try {
         const result = await request(`/api/marketplace/seller/payments/${encodeURIComponent(reference)}/verify`, { method: "POST", body: "{}" });
-        if (result.payment_status === "successful") resultNode.textContent = `Payment successful - ${result.listing_count || 1} listing(s) ready for review submission.`;
+        if (result.payment_status === "successful") resultNode.textContent = `Payment successful - ${result.listing_count || 1} listing(s) published.`;
         else if (result.payment_status === "pending") resultNode.textContent = "Payment pending - check again later.";
         else resultNode.textContent = `Payment ${result.payment_status}. ${result.failure_reason || ""}`;
       } catch (error) { resultNode.textContent = `Payment verification unavailable: ${error.message}`; }

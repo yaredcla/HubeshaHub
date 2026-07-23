@@ -138,6 +138,13 @@ label { display: grid; gap: 6px; color: var(--muted); font-size: .9rem; font-wei
   color: #5e4308;
   font-weight: 850;
 }
+.status-pill.status-draft { background: #eef3ee; color: #4d5b53; border-color: #d8e1da; }
+.status-pill.status-review { background: #e8f1ff; color: #1d4f91; border-color: #bfd7ff; }
+.status-pill.status-awaiting { background: #fff4c4; color: #5e4308; border-color: #f0d783; }
+.status-pill.status-processing { background: #e7f0ff; color: #174a8b; border-color: #a9c9ff; }
+.status-pill.status-published { background: #e7f4df; color: #0d5b31; border-color: #add79d; }
+.status-pill.status-rejected,
+.status-pill.status-expired { background: #fde7e3; color: #9d1f18; border-color: #f1b9b2; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; min-width: 720px; }
@@ -404,6 +411,13 @@ tr:hover td {
   0% { background-position: 100% 0; }
   100% { background-position: 0 0; }
 }
+.status-pill.status-draft { background: #eef3ee; color: #4d5b53; border-color: #d8e1da; }
+.status-pill.status-review { background: #e8f1ff; color: #1d4f91; border-color: #bfd7ff; }
+.status-pill.status-awaiting { background: #fff4c4; color: #5e4308; border-color: #f0d783; }
+.status-pill.status-processing { background: #e7f0ff; color: #174a8b; border-color: #a9c9ff; }
+.status-pill.status-published { background: #e7f4df; color: #0d5b31; border-color: #add79d; }
+.status-pill.status-rejected,
+.status-pill.status-expired { background: #fde7e3; color: #9d1f18; border-color: #f1b9b2; }
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar {

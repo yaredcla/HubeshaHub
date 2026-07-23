@@ -31,7 +31,7 @@ export default function SellerPaymentResultScreen() {
   const status = result?.payment_status || "pending";
   const title = status === "successful" ? "Payment successful" : status === "failed" ? "Payment failed" : "Payment is being confirmed";
   const message = status === "successful"
-    ? "Your listing payment was confirmed and approved listings can be published by the backend."
+    ? "Your listing payment was confirmed and the listing was published automatically."
     : "We have not yet received final payment confirmation. You can check again shortly.";
 
   return (

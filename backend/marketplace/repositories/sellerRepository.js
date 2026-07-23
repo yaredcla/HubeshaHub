@@ -100,7 +100,7 @@ async function getSellerDashboardSummary(sellerId) {
     query(
       `SELECT
         COUNT(*)::int AS listing_count,
-        COUNT(*) FILTER (WHERE status IN ('draft', 'ready_for_submission', 'pending_review', 'approved_for_payment', 'payment_pending', 'rejected'))::int AS pending_listings_count,
+        COUNT(*) FILTER (WHERE status IN ('draft', 'pending_review', 'approved_for_payment', 'payment_pending', 'rejected'))::int AS pending_listings_count,
         COUNT(*) FILTER (WHERE status = 'published')::int AS published_listings_count
        FROM marketplace_listings
        WHERE seller_id = $1

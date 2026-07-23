@@ -181,7 +181,7 @@ async function updateSellerListing(sellerId, listingId, data, slug) {
     `UPDATE marketplace_listings
      SET category_id = $1, title = $2, slug = $3, description = $4, condition = $5,
        price_etb = $6, stock_quantity = $7, location = $8, brand = $9, updated_at = NOW()
-     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected', 'ready_for_submission') AND deleted_at IS NULL
+     WHERE id = $10 AND seller_id = $11 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
      RETURNING *`,
     [data.category_id, data.title, slug, data.description, data.condition, data.price_etb, data.stock_quantity, data.location, data.brand, listingId, sellerId]
   );
@@ -264,7 +264,7 @@ async function submitForReview(sellerId, listingId) {
        submitted_for_review_at = NOW(),
        rejection_reason = '',
        updated_at = NOW()
-     WHERE id = $1 AND seller_id = $2 AND status IN ('ready_for_submission', 'rejected') AND payment_status = 'paid' AND deleted_at IS NULL
+     WHERE id = $1 AND seller_id = $2 AND status IN ('draft', 'rejected') AND deleted_at IS NULL
      RETURNING *`,
     [listingId, sellerId]
   );

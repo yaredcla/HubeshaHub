@@ -50,7 +50,7 @@ async function updateSellerOrderStatus({ sellerId, orderId, nextStatus }) {
       type: `order_${nextStatus}`,
       title: `Marketplace order ${nextStatus}`,
       message: `Seller changed order ${(updated.public_reference || updated.cart_code)} from ${order.status} to ${nextStatus}.`,
-      linkUrl: `/admin/marketplace-orders.html`,
+      linkUrl: `/admin/marketplace-orders.html?id=${updated.id}`,
       entityType: "marketplace_order",
       entityId: updated.id,
       priority: "normal",

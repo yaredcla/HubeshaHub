@@ -161,6 +161,13 @@ label { display: grid; gap: 6px; color: var(--muted); font-weight: 750; font-siz
 .btn:disabled { opacity: .65; cursor: not-allowed; }
 .muted { color: var(--muted); }
 .status { display: inline-flex; min-height: 28px; align-items: center; padding: 0 10px; border-radius: 999px; background: #fff4c4; color: #5e4308; font-weight: 850; }
+.status.status-draft { background: #eef3ee; color: #4d5b53; border-color: #d8e1da; }
+.status.status-review { background: #e8f1ff; color: #1d4f91; border-color: #bfd7ff; }
+.status.status-awaiting { background: #fff4c4; color: #5e4308; border-color: #f0d783; }
+.status.status-processing { background: #e7f0ff; color: #174a8b; border-color: #a9c9ff; }
+.status.status-published { background: #e7f4df; color: #0d5b31; border-color: #add79d; }
+.status.status-rejected,
+.status.status-expired { background: #fde7e3; color: #9d1f18; border-color: #f1b9b2; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .stat { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: white; }
 .stat strong { display: block; font-size: 1.7rem; color: var(--brand); }
@@ -183,6 +190,28 @@ tr:hover td { background: rgba(7, 131, 66, .035); }
   color: var(--ink);
 }
 .seller-check-row input { width: 20px; height: 20px; accent-color: var(--brand); flex: 0 0 auto; }
+.listing-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.listing-progress span {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #eef3ee;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 850;
+  text-align: center;
+}
+.listing-progress span.active {
+  background: linear-gradient(135deg, var(--brand), var(--gold));
+  color: white;
+}
 .btn.danger { background: var(--danger); color: white; }
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .login-card { width: min(460px, 100%); }

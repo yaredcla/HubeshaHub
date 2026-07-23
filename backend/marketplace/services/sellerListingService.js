@@ -8,7 +8,7 @@ const { slugify } = require("../utils/slug");
 const { parsePagination, cleanSearch } = require("../validators/query");
 const { validateListing, validateVariant } = require("../validators/listing");
 
-const editableStatuses = new Set(["draft", "rejected", "ready_for_submission"]);
+const editableStatuses = new Set(["draft", "rejected"]);
 const maxImages = 8;
 
 async function uniqueListingSlug(title, excludeId) {
@@ -184,8 +184,7 @@ async function submitForReview(sellerId, listingId) {
   const listing = await getSellerListing(sellerId, listingId);
   if (!listing) return null;
   const fields = {};
-  if (!["ready_for_submission", "rejected"].includes(listing.status)) fields.status = "Pay the listing fee before submitting for review.";
-  if (listing.payment_status !== "paid") fields.payment_status = "A verified listing-fee payment is required before review submission.";
+  if (!["draft", "rejected"].includes(listing.status)) fields.status = "Only draft or rejected listings can be submitted for review.";
   if (!listing.title) fields.title = "Title is required.";
   if (!listing.description) fields.description = "Description is required.";
   if (!listing.category_id || !(await categoryRepository.findEnabledMarketplaceCategory(listing.category_id))) fields.category_id = "Category is required.";
@@ -204,7 +203,7 @@ async function submitForReview(sellerId, listingId) {
       actorId: sellerId,
       type: "listing_submitted",
       title: "Listing submitted for review",
-      message: `Your paid listing "${updated.title}" was submitted to Habesha Hub for admin review.`,
+      message: `Your listing "${updated.title}" was submitted to Habesha Hub for admin review.`,
       linkUrl: `/sell/edit-listing.html?id=${updated.id}`,
       entityType: "marketplace_listing",
       entityId: updated.id,
@@ -218,7 +217,7 @@ async function submitForReview(sellerId, listingId) {
       type: "moderation_required",
       title: "Marketplace listing needs review",
       message: `Seller submitted "${updated.title}" for marketplace review.`,
-      linkUrl: `/admin/marketplace-listings.html`,
+      linkUrl: `/admin/marketplace-listings.html?id=${updated.id}`,
       entityType: "marketplace_listing",
       entityId: updated.id,
       priority: "high",

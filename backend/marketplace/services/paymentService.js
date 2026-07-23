@@ -3,6 +3,7 @@ const listingRepository = require("../repositories/listingRepository");
 const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
 const chapaService = require("../payments/chapaService");
+const notificationService = require("./notificationService");
 const { parsePagination, cleanSearch } = require("../validators/query");
 
 function devPaymentLog(message, data = {}) {
@@ -43,7 +44,7 @@ async function initializeListingBatchPayment(sellerId, listingIds, feePlanId) {
   if (!feePlan) throw Object.assign(new Error("Listing fee is not configured yet."), { status: 400 });
   if (!listing) throw Object.assign(new Error("Listing not found."), { status: 404 });
   if (Number(feePlan.listing_limit || 0) > 0 && selectedListingIds.length > Number(feePlan.listing_limit)) {
-    throw Object.assign(new Error(`This fee plan allows up to ${feePlan.listing_limit} listing(s).`), { status: 400 });
+    throw Object.assign(new Error(`This listing fee allows up to ${feePlan.listing_limit} listing(s).`), { status: 400 });
   }
   const reusable = await paymentRepository.findReusablePendingBatch({ sellerId, listingIds: selectedListingIds });
   if (reusable) {
@@ -131,27 +132,56 @@ async function verifyPayment(reference, sellerId = null) {
   if (batch) {
     if (sellerId && batch.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
     if (batch.payment_status === "successful" && batch.publication_processed_at) {
-      return { payment_status: "successful", listing_status: "ready_for_submission", transaction_reference: reference, already_processed: true, listing_count: batch.listing_count };
+      return { payment_status: "successful", listing_status: "published", transaction_reference: reference, already_processed: true, listing_count: batch.listing_count };
     }
     const verification = await chapaService.verifyTransaction(reference);
     try {
       assertVerified(batch, verification, "total_amount_etb");
     } catch (error) {
       await paymentRepository.markBatchFailed(reference, { ...verification, failureReason: error.message }, verification.providerStatus === "cancelled" ? "cancelled" : "failed");
+      const failedListingId = Array.isArray(batch.listings) ? batch.listings[0]?.id : "";
+      await notificationService.createNotification({
+        recipientType: "seller",
+        recipientId: batch.seller_id,
+        actorType: "system",
+        type: "payment_failed",
+        title: "Payment could not be verified",
+        message: "Payment could not be verified. You can try again without creating a new listing.",
+        linkUrl: failedListingId ? `/sell/edit-listing.html?id=${failedListingId}` : `/sell/listings.html`,
+        entityType: "marketplace_listing_payment_batch",
+        entityId: batch.id,
+        priority: "high",
+        eventKey: `listing-payment-failed-${batch.id}-${verification.providerStatus || "failed"}`
+      });
       throw error;
     }
     const result = await paymentRepository.processSuccessfulBatchPayment(reference, verification);
+    if (!result.alreadyProcessed) {
+      await notificationService.createMany((result.listings || []).map((listing) => ({
+        recipientType: "seller",
+        recipientId: batch.seller_id,
+        actorType: "system",
+        type: "payment_successful",
+        title: "Payment received",
+        message: `Payment received. Your listing "${listing.title}" has been published successfully.`,
+        linkUrl: `/sell/edit-listing.html?id=${listing.id}`,
+        entityType: "marketplace_listing",
+        entityId: listing.id,
+        priority: "high",
+        eventKey: `listing-payment-success-${listing.id}-${reference}`
+      })));
+    }
     await auditService.recordAuditLog({
       actorType: "system",
       actorId: null,
-      action: result.alreadyProcessed ? "batch_payment_verification_rechecked" : "batch_listings_paid_after_verified_payment",
+      action: result.alreadyProcessed ? "batch_payment_verification_rechecked" : "batch_listings_published_after_verified_payment",
       entityType: "marketplace_listing_payment_batch",
       entityId: batch.id,
       metadata: { transaction_reference: reference, listing_count: batch.listing_count }
     });
     return {
       payment_status: "successful",
-      listing_status: "ready_for_submission",
+      listing_status: "published",
       transaction_reference: reference,
       published: Boolean(result.published),
       already_processed: Boolean(result.alreadyProcessed),
@@ -163,17 +193,45 @@ async function verifyPayment(reference, sellerId = null) {
   if (!payment) throw Object.assign(new Error("Payment not found."), { status: 404 });
   if (sellerId && payment.seller_id !== sellerId) throw Object.assign(new Error("Payment not found."), { status: 404 });
   if (payment.payment_status === "successful" && payment.publication_processed_at) {
-    return { payment_status: "successful", listing_status: "ready_for_submission", transaction_reference: reference, already_processed: true };
+    return { payment_status: "successful", listing_status: "published", transaction_reference: reference, already_processed: true };
   }
   const verification = await chapaService.verifyTransaction(reference);
   try {
     assertVerified(payment, verification);
   } catch (error) {
     await paymentRepository.markPaymentFailed(reference, { ...verification, failureReason: error.message }, verification.providerStatus === "cancelled" ? "cancelled" : "failed");
+    await notificationService.createNotification({
+      recipientType: "seller",
+      recipientId: payment.seller_id,
+      actorType: "system",
+      type: "payment_failed",
+      title: "Payment could not be verified",
+      message: "Payment could not be verified. You can try again without creating a new listing.",
+      linkUrl: `/sell/listing-payment.html?id=${payment.listing_id}`,
+      entityType: "marketplace_listing",
+      entityId: payment.listing_id,
+      priority: "high",
+      eventKey: `listing-payment-failed-${payment.id}-${verification.providerStatus || "failed"}`
+    });
     throw error;
   }
   const result = await paymentRepository.processSuccessfulPayment(reference, verification);
-  await auditService.recordAuditLog({ actorType: "system", actorId: null, action: result.alreadyProcessed ? "payment_verification_rechecked" : "listing_paid_after_verified_payment", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: payment.listing_id, transaction_reference: reference } });
+  if (!result.alreadyProcessed && result.listing) {
+    await notificationService.createNotification({
+      recipientType: "seller",
+      recipientId: payment.seller_id,
+      actorType: "system",
+      type: "payment_successful",
+      title: "Payment received",
+      message: `Payment received. Your listing "${result.listing.title}" has been published successfully.`,
+      linkUrl: `/sell/edit-listing.html?id=${result.listing.id}`,
+      entityType: "marketplace_listing",
+      entityId: result.listing.id,
+      priority: "high",
+      eventKey: `listing-payment-success-${result.listing.id}-${reference}`
+    });
+  }
+  await auditService.recordAuditLog({ actorType: "system", actorId: null, action: result.alreadyProcessed ? "payment_verification_rechecked" : "listing_published_after_verified_payment", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: payment.listing_id, transaction_reference: reference } });
   return { payment_status: "successful", listing_status: result.listing?.status || "published", transaction_reference: reference, published: Boolean(result.published), already_processed: Boolean(result.alreadyProcessed) };
 }
 
@@ -188,7 +246,7 @@ async function paymentStatus(reference, sellerId) {
         return { payment_status: "pending", listing_status: "payment_pending", transaction_reference: reference, listing_count: batch.listing_count };
       }
     }
-    return { payment_status: batch.payment_status, listing_status: batch.payment_status === "successful" ? "ready_for_submission" : "", transaction_reference: reference, failure_reason: batch.failure_reason || "", listing_count: batch.listing_count };
+    return { payment_status: batch.payment_status, listing_status: batch.payment_status === "successful" ? "published" : "", transaction_reference: reference, failure_reason: batch.failure_reason || "", listing_count: batch.listing_count };
   }
 
   const payment = await paymentRepository.findPaymentByReference(reference);

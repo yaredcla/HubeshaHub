@@ -187,7 +187,7 @@ async function createFeePlan(req, res, next) {
 async function updateFeePlan(req, res, next) {
   try {
     const plan = await feePlanService.updateFeePlan(req.params.id, req.body);
-    if (!plan) return res.status(404).json({ message: "Fee plan not found." });
+    if (!plan) return res.status(404).json({ message: "Listing fee not found." });
     return res.json(plan);
   } catch (error) { next(error); }
 }
