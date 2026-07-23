@@ -74,6 +74,8 @@ const tutorialVideos = [
     order: 4
   }
 ];
+let aiProductSearchStatusPromise = null;
+let latestProductsSearchRequest = 0;
 
 function escapeHtml(value = "") {
   return String(value)
@@ -82,6 +84,65 @@ function escapeHtml(value = "") {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+function normalizeSearchItems(payload) {
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload?.products)) return payload.products;
+  return [];
+}
+
+function normalizeSearchPagination(payload = {}, page = 1, limit = 24) {
+  payload = payload || {};
+  const pagination = payload.pagination && typeof payload.pagination === "object" ? payload.pagination : {};
+  const total = Number(payload.total ?? pagination.total ?? 0);
+  const currentPage = Number(payload.page ?? pagination.page ?? page) || page;
+  const pageSize = Number(payload.limit ?? pagination.limit ?? limit) || limit;
+  const totalPages = Number(payload.totalPages ?? payload.total_pages ?? pagination.totalPages ?? pagination.total_pages) || Math.max(Math.ceil(total / pageSize), 1);
+  return { page: currentPage, limit: pageSize, total, totalPages };
+}
+
+function normalizeAiSearchResult(payload = {}, page = 1, limit = 24) {
+  const items = normalizeSearchItems(payload);
+  return {
+    items,
+    ...normalizeSearchPagination(payload, page, limit),
+    interpreted: payload?.interpreted || {},
+    mode: payload?.mode || "",
+    fallback: Boolean(payload?.fallback)
+  };
+}
+
+function aiProductSearchStatus() {
+  if (!aiProductSearchStatusPromise) {
+    aiProductSearchStatusPromise = api.get("/api/marketplace/search/ai/status")
+      .then((status) => ({ enabled: status?.enabled === true, available: status?.available === true }))
+      .catch((error) => {
+        console.warn("AI product search status unavailable", { status: error?.status || "request_failed" });
+        return { enabled: false, available: false };
+      });
+  }
+  return aiProductSearchStatusPromise;
+}
+
+function setAiNotice(node, message = "", type = "info") {
+  if (!node) return;
+  node.hidden = !message;
+  node.textContent = message;
+  node.dataset.noticeType = type;
+}
+
+function updateSearchUrl({ q = "", page = 1, category = "" } = {}) {
+  const params = new URLSearchParams(location.search);
+  if (q) params.set("q", q);
+  else params.delete("q");
+  if (category) params.set("category", category);
+  else params.delete("category");
+  if (page > 1) params.set("page", String(page));
+  else params.delete("page");
+  const next = `${location.pathname}${params.toString() ? `?${params}` : ""}`;
+  history.replaceState(null, "", next);
 }
 
 function getProductPreviewKey(product) {
@@ -719,34 +780,99 @@ async function initProducts() {
   await loadSite();
   const params = new URLSearchParams(location.search);
   const category = params.get("category") || "";
+  const initialQuery = params.get("q") || params.get("search") || "";
+  let currentPage = Math.max(Number(params.get("page")) || 1, 1);
   const [categories] = await Promise.all([api.get("/api/categories")]);
   const categorySelect = document.querySelector("[data-category-filter]");
-  categorySelect.innerHTML = `<option value="">All categories</option>${categories.map((c) => `<option value="${c.slug}">${c.name}</option>`).join("")}`;
+  const searchInput = document.querySelector("[data-search]");
+  const searchButton = document.querySelector("[data-ai-search]");
+  const notice = document.querySelector("[data-ai-search-meta]");
+  categorySelect.innerHTML = `<option value="">All categories</option>${categories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}</option>`).join("")}`;
   categorySelect.value = category;
+  searchInput.value = initialQuery;
+
+  async function keywordSearch({ page = 1, search = searchInput.value.trim(), selectedCategory = categorySelect.value } = {}) {
+    return api.get(`/api/products?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+  }
+
+  async function aiSearch({ page = 1, search, selectedCategory }) {
+    const status = await aiProductSearchStatus();
+    if (!status.enabled || !status.available) throw Object.assign(new Error("AI search unavailable"), { friendlyFallback: true });
+    const payload = await api.post("/api/marketplace/search/ai", { query: search, page, limit: 24, category: selectedCategory });
+    return normalizeAiSearchResult(payload, page, 24);
+  }
 
   async function render(page = 1) {
+    currentPage = page;
+    const requestId = ++latestProductsSearchRequest;
     const list = document.querySelector("[data-products]");
-    list.innerHTML = inlineLoading("Loading products...");
+    const search = searchInput.value.trim();
+    const selectedCategory = categorySelect.value;
+    const useAi = Boolean(search);
+    list.innerHTML = inlineLoading(useAi ? "Understanding your search..." : "Loading products...");
+    if (searchButton) {
+      searchButton.disabled = true;
+      searchButton.textContent = useAi ? "Understanding..." : "Search";
+    }
+    setAiNotice(notice, "");
     try {
-      const search = document.querySelector("[data-search]").value;
-      const selectedCategory = categorySelect.value;
-      const result = await api.get(`/api/products?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
-      list.innerHTML = result.items.map(productCard).join("") || `<p class="muted">No products found.</p>`;
+      updateSearchUrl({ q: search, page, category: selectedCategory });
+      let result;
+      let mode = "keyword";
+      if (useAi) {
+        try {
+          result = await aiSearch({ page, search, selectedCategory });
+          mode = "ai";
+        } catch (error) {
+          if (!error?.friendlyFallback) console.warn("AI product search failed; falling back to keyword search", { status: error?.status || "request_failed" });
+          setAiNotice(notice, "AI search is temporarily unavailable. Showing standard search results.", "warning");
+          result = await keywordSearch({ page, search, selectedCategory });
+          mode = "keyword-fallback";
+        }
+      } else {
+        result = await keywordSearch({ page, search, selectedCategory });
+      }
+      if (requestId !== latestProductsSearchRequest) return;
+      const items = normalizeSearchItems(result);
+      const pagination = normalizeSearchPagination(result, page, mode === "ai" ? 24 : 12);
+      list.innerHTML = items.length
+        ? items.map((item) => mode === "ai" ? marketplaceCard(item) : productCard(item)).join("")
+        : `<p class="muted">No products found.</p>`;
+      if (mode === "ai") setAiNotice(notice, result.fallback ? "Showing regular marketplace search results." : "AI search understood your request.");
       document.querySelector("[data-pagination]").innerHTML = `
         <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
-        <span class="muted">Page ${result.page} of ${result.totalPages || 1}</span>
-        <button class="btn secondary" ${page >= result.totalPages ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
-      bindAddButtons(result.items);
-      bindProductImagePreviews(result.items);
+        <span class="muted">Page ${pagination.page || page} of ${pagination.totalPages || 1}</span>
+        <button class="btn secondary" ${page >= (pagination.totalPages || 1) ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+      if (mode === "ai") bindMarketplaceCards(items);
+      else {
+        bindAddButtons(items);
+        bindProductImagePreviews(items);
+      }
       document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
     } catch (error) {
       list.innerHTML = `<p class="muted">Products could not be loaded.</p>`;
       toast(error.message, "error");
+    } finally {
+      if (searchButton && requestId === latestProductsSearchRequest) {
+        searchButton.disabled = false;
+        searchButton.textContent = "Search";
+      }
     }
   }
-  document.querySelector("[data-search]").addEventListener("input", () => render(1));
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => render(1), 450);
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      render(1);
+    }
+  });
+  searchButton?.addEventListener("click", () => render(1));
   categorySelect.addEventListener("change", () => render(1));
-  await render(1);
+  await render(currentPage);
 }
 
 async function initMarketplace() {
