@@ -4,6 +4,7 @@ const sellerRepository = require("../repositories/sellerRepository");
 const auditService = require("./auditService");
 const chapaService = require("../payments/chapaService");
 const notificationService = require("./notificationService");
+const aiProductSearchService = require("./aiProductSearchService");
 const { parsePagination, cleanSearch } = require("../validators/query");
 
 function devPaymentLog(message, data = {}) {
@@ -170,6 +171,7 @@ async function verifyPayment(reference, sellerId = null) {
         priority: "high",
         eventKey: `listing-payment-success-${listing.id}-${reference}`
       })));
+      await aiProductSearchService.refreshPublishedListings((result.listings || []).map((listing) => listing.id));
     }
     await auditService.recordAuditLog({
       actorType: "system",
@@ -230,6 +232,7 @@ async function verifyPayment(reference, sellerId = null) {
       priority: "high",
       eventKey: `listing-payment-success-${result.listing.id}-${reference}`
     });
+    await aiProductSearchService.refreshPublishedListings([result.listing.id]);
   }
   await auditService.recordAuditLog({ actorType: "system", actorId: null, action: result.alreadyProcessed ? "payment_verification_rechecked" : "listing_published_after_verified_payment", entityType: "marketplace_listing_payment", entityId: payment.id, metadata: { listing_id: payment.listing_id, transaction_reference: reference } });
   return { payment_status: "successful", listing_status: result.listing?.status || "published", transaction_reference: reference, published: Boolean(result.published), already_processed: Boolean(result.alreadyProcessed) };

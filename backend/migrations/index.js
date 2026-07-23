@@ -8,5 +8,6 @@ module.exports = [
   require("./20260711_001_admin_categories_for_sellers"),
   require("./20260712_001_marketplace_order_item_snapshots"),
   require("./20260722_001_seller_payment_references"),
-  require("./20260723_001_marketplace_ai_logs")
+  require("./20260723_001_marketplace_ai_logs"),
+  require("./20260724_001_marketplace_ai_product_search")
 ];

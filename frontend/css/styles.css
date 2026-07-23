@@ -767,6 +767,34 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   background: rgba(255, 255, 255, 0.78);
   box-shadow: var(--shadow-sm);
 }
+.ai-search-meta {
+  margin: -10px 0 12px;
+  color: var(--muted);
+  font-size: .92rem;
+  font-weight: 700;
+}
+.ai-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 18px;
+}
+.ai-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(15, 113, 56, 0.16);
+  border-radius: 999px;
+  background: #eef8f0;
+  color: var(--brand-dark);
+  font-weight: 800;
+  cursor: pointer;
+}
+.ai-filter-chip span {
+  color: var(--red);
+}
 .inline-loading {
   border-radius: var(--radius);
   background: linear-gradient(90deg, #eef3ee 25%, #f8faf7 37%, #eef3ee 63%);

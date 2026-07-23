@@ -11,7 +11,9 @@
     "test:public-api": "node scripts/test-public-api.js",
     "verify:marketplace-phase1": "node backend/scripts/verify-marketplace-phase1.js",
     "verify:marketplace-phase2": "node backend/scripts/verify-marketplace-phase1.js",
-    "marketplace:expire-listings": "node backend/scripts/expire-marketplace-listings.js"
+    "marketplace:expire-listings": "node backend/scripts/expire-marketplace-listings.js",
+    "marketplace:backfill-search-embeddings": "node backend/scripts/backfill-marketplace-search-embeddings.js",
+    "test": "node --test scripts/*.test.js"
   },
   "keywords": [
     "express",

@@ -756,18 +756,58 @@ async function initMarketplace() {
   const category = params.get("category") || "";
   const categories = await api.get("/api/marketplace/categories");
   const categorySelect = document.querySelector("[data-category-filter]");
+  const searchInput = document.querySelector("[data-search]");
+  const searchButton = document.querySelector("[data-ai-search]");
+  const meta = document.querySelector("[data-ai-search-meta]");
+  const chipWrap = document.querySelector("[data-ai-filter-chips]");
+  const ignoredAiFilters = new Set();
   categorySelect.innerHTML = `<option value="">All marketplace categories</option>${categories.map((c) => `<option value="${c.slug}">${escapeHtml(c.name)}</option>`).join("")}`;
   categorySelect.value = category;
 
+  function interpretedChips(interpreted = {}) {
+    const chips = [];
+    if (interpreted.category) chips.push({ key: "category", label: interpreted.category });
+    if (interpreted.brand) chips.push({ key: "brand", label: interpreted.brand });
+    if (interpreted.condition) chips.push({ key: "condition", label: interpreted.condition });
+    if (interpreted.maxPrice !== null && interpreted.maxPrice !== undefined) chips.push({ key: "maxPrice", label: `Under ${Number(interpreted.maxPrice).toLocaleString()} ETB` });
+    if (interpreted.minPrice !== null && interpreted.minPrice !== undefined) chips.push({ key: "minPrice", label: `From ${Number(interpreted.minPrice).toLocaleString()} ETB` });
+    if (interpreted.color) chips.push({ key: "color", label: interpreted.color });
+    if (interpreted.size) chips.push({ key: "size", label: `Size ${interpreted.size}` });
+    if (interpreted.model) chips.push({ key: "model", label: interpreted.model });
+    return chips.filter((chip) => !ignoredAiFilters.has(chip.key));
+  }
+
+  function renderAiMeta(result) {
+    const chips = interpretedChips(result.interpreted || {});
+    chipWrap.hidden = chips.length === 0;
+    chipWrap.innerHTML = chips.map((chip) => `<button class="ai-filter-chip" data-remove-ai-filter="${escapeHtml(chip.key)}" type="button">${escapeHtml(chip.label)} <span aria-hidden="true">x</span></button>`).join("");
+    chipWrap.querySelectorAll("[data-remove-ai-filter]").forEach((button) => button.addEventListener("click", () => {
+      ignoredAiFilters.add(button.dataset.removeAiFilter);
+      render(1);
+    }));
+    meta.hidden = !result.mode;
+    meta.textContent = result.mode === "keyword-fallback" ? "Showing regular marketplace search results." : "AI search understood your request.";
+  }
+
   async function render(page = 1) {
     const list = document.querySelector("[data-marketplace-listings]");
-    list.innerHTML = inlineLoading("Loading marketplace listings...");
+    const search = searchInput.value.trim();
+    const selectedCategory = categorySelect.value;
+    list.innerHTML = inlineLoading(search ? "Understanding your search..." : "Loading marketplace listings...");
+    searchButton.disabled = true;
+    searchButton.textContent = search ? "Searching..." : "Search";
     try {
-      const search = document.querySelector("[data-search]").value;
-      const selectedCategory = categorySelect.value;
-      const result = await api.get(`/api/marketplace/listings?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+      const result = search
+        ? await api.post("/api/marketplace/search/ai", { query: search, page, limit: 24, category: selectedCategory, ignoreFilters: [...ignoredAiFilters] })
+        : await api.get(`/api/marketplace/listings?page=${page}&search=&category=${encodeURIComponent(selectedCategory)}`);
       const items = Array.isArray(result.items) ? result.items : [];
       list.innerHTML = items.map(marketplaceCard).join("") || `<p class="muted">No marketplace listings found.</p>`;
+      if (search) renderAiMeta(result);
+      else {
+        meta.hidden = true;
+        chipWrap.hidden = true;
+        chipWrap.innerHTML = "";
+      }
       document.querySelector("[data-pagination]").innerHTML = `
         <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
         <span class="muted">Page ${result.page || page} of ${result.totalPages || 1}</span>
@@ -777,10 +817,26 @@ async function initMarketplace() {
     } catch (error) {
       list.innerHTML = `<p class="muted">Marketplace listings could not be loaded.</p>`;
       toast(error.message, "error");
+    } finally {
+      searchButton.disabled = false;
+      searchButton.textContent = "Search";
     }
   }
-  document.querySelector("[data-search]").addEventListener("input", () => render(1));
-  categorySelect.addEventListener("change", () => render(1));
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    ignoredAiFilters.clear();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => render(1), 450);
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      ignoredAiFilters.clear();
+      render(1);
+    }
+  });
+  searchButton.addEventListener("click", () => { ignoredAiFilters.clear(); render(1); });
+  categorySelect.addEventListener("change", () => { ignoredAiFilters.clear(); render(1); });
   await render(1);
 }
 
