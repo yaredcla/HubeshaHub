@@ -38,13 +38,15 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "blob:", "https:", "https://i.ytimg.com", "https://i9.ytimg.com", "https://www.gstatic.com", "https://*.tawk.to", "https://tawk.link", "https://cdn.jsdelivr.net", "https://s3.amazonaws.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://*.tawk.to", "https://cdn.jsdelivr.net"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://*.tawk.to"],
-      scriptSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://www.gstatic.com", "https://embed.tawk.to", "https://*.tawk.to"],
-      connectSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to", "wss://*.tawk.to"],
-      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to"],
-      childSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to"]
+      imgSrc: ["'self'", "data:", "blob:", "https:", "https://i.ytimg.com", "https://i9.ytimg.com", "https://www.gstatic.com", "https://*.tawk.to", "https://tawk.to", "https://tawk.link", "https://cdn.jsdelivr.net", "https://s3.amazonaws.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://*.tawk.to", "https://tawk.to", "https://cdn.jsdelivr.net"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://*.tawk.to", "https://tawk.to"],
+      scriptSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://www.gstatic.com", "https://embed.tawk.to", "https://*.tawk.to", "https://tawk.to"],
+      connectSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to", "https://tawk.to", "wss://*.tawk.to"],
+      frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to", "https://tawk.to"],
+      childSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://*.tawk.to", "https://tawk.to"],
+      workerSrc: ["'self'", "blob:", "https://*.tawk.to", "https://tawk.to"],
+      mediaSrc: ["'self'", "https://*.tawk.to", "https://tawk.to"]
     }
   }
 }));
