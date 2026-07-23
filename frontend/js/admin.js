@@ -618,7 +618,7 @@ const Admin = (() => {
           </div>
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Attribute</button><button class="btn secondary" data-clear-attribute type="button">Clear</button></div>
         </form>
-        <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Name</th><th>Type</th><th>Options</th><th>Required</th><th>Active</th><th></th></tr></thead><tbody data-attribute-rows></tbody></table></div>
+        <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Name</th><th>Type</th><th>Options</th><th>Required</th><th>Filterable</th><th>Searchable</th><th>Order</th><th>Active</th><th></th></tr></thead><tbody data-attribute-rows></tbody></table></div>
       </div>
       <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Parent</th><th>Order</th><th>Featured</th><th>Active</th><th>Children</th><th>Listings</th><th></th></tr></thead><tbody data-rows></tbody></table></div>`;
     renderCategoryRows(rows);
@@ -639,6 +639,108 @@ const Admin = (() => {
     const form = document.querySelector("[data-form]");
     const attributePanel = document.querySelector("[data-attribute-panel]");
     let selectedCategoryId = "";
+
+    function normalizeCategoryAttributes(payload) {
+      const list = Array.isArray(payload) ? payload : Array.isArray(payload?.attributes) ? payload.attributes : [];
+      return list.filter(Boolean).map((attribute) => {
+        if (Array.isArray(attribute.options)) return attribute;
+        if (Array.isArray(attribute.options_json)) return { ...attribute, options: attribute.options_json };
+        if (typeof attribute.options_json === "string") {
+          try {
+            const parsed = JSON.parse(attribute.options_json);
+            return { ...attribute, options: Array.isArray(parsed) ? parsed : [] };
+          } catch {
+            return { ...attribute, options: [] };
+          }
+        }
+        return { ...attribute, options: [] };
+      });
+    }
+
+    function renderAttributeRows(payload) {
+      const body = document.querySelector("[data-attribute-rows]");
+      if (!body) {
+        toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+        return [];
+      }
+      const attributes = normalizeCategoryAttributes(payload);
+      body.innerHTML = "";
+      body.innerHTML = attributes.map((row) => {
+        const options = Array.isArray(row.options) ? row.options : [];
+        return `<tr><td>${esc(row.name)}<br><span class="muted">${esc(row.key)}</span></td><td>${esc(row.input_type)}</td><td>${esc(options.join(", "))}</td><td>${row.is_required ? "Yes" : "No"}</td><td>${row.is_filterable ? "Yes" : "No"}</td><td>${row.is_searchable ? "Yes" : "No"}</td><td>${Number(row.display_order || 0)}</td><td>${row.is_active ? "Yes" : "No"}</td><td class="actions"><button class="btn secondary" data-edit-attribute="${esc(row.id)}">Edit</button><button class="btn danger" data-delete-attribute="${esc(row.id)}">Disable</button></td></tr>`;
+      }).join("") || `<tr><td colspan="9">No attributes configured.</td></tr>`;
+      return attributes;
+    }
+
+    function bindAttributeForm(payload) {
+      const attrForm = document.querySelector("[data-attribute-form]");
+      if (!attrForm) {
+        toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+        return;
+      }
+      const attributes = normalizeCategoryAttributes(payload);
+      document.querySelector("[data-clear-attribute]").onclick = () => {
+        attrForm.reset();
+        attrForm.elements.id.value = "";
+        attrForm.elements.is_searchable.checked = true;
+        attrForm.elements.is_active.checked = true;
+      };
+      document.querySelectorAll("[data-edit-attribute]").forEach((button) => button.onclick = () => {
+        const row = attributes.find((item) => String(item.id) === String(button.dataset.editAttribute));
+        if (!row) return toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+        const options = Array.isArray(row.options) ? row.options : [];
+        attrForm.elements.id.value = row.id;
+        attrForm.elements.name.value = row.name || "";
+        attrForm.elements.key.value = row.key || "";
+        attrForm.elements.input_type.value = row.input_type || "text";
+        attrForm.elements.display_order.value = row.display_order || 0;
+        attrForm.elements.options.value = options.join("\n");
+        attrForm.elements.is_required.checked = row.is_required;
+        attrForm.elements.is_filterable.checked = row.is_filterable;
+        attrForm.elements.is_searchable.checked = row.is_searchable;
+        attrForm.elements.is_active.checked = row.is_active;
+      });
+      document.querySelectorAll("[data-delete-attribute]").forEach((button) => button.onclick = async () => {
+        if (!confirm("Disable this category attribute? Existing listing values will be preserved.")) return;
+        try {
+          await withButtonLoading(button, "Disabling...", async () => {
+            await request(`/api/admin/categories/${selectedCategoryId}/attributes/${button.dataset.deleteAttribute}`, { method: "DELETE" });
+            toast("Attribute disabled.");
+            await loadAttributes(selectedCategoryId);
+          });
+        } catch (error) {
+          toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+        }
+      });
+      attrForm.onsubmit = async (event) => {
+        event.preventDefault();
+        if (!selectedCategoryId) return toast("Select a category first.", "error");
+        const button = attrForm.querySelector('button[type="submit"]');
+        try {
+          await withButtonLoading(button, attrForm.elements.id.value ? "Updating..." : "Saving...", async () => {
+            const body = values(attrForm);
+            body.options = attrForm.elements.options.value;
+            body.is_required = attrForm.elements.is_required.checked;
+            body.is_filterable = attrForm.elements.is_filterable.checked;
+            body.is_searchable = attrForm.elements.is_searchable.checked;
+            body.is_active = attrForm.elements.is_active.checked;
+            await request(`/api/admin/categories/${selectedCategoryId}/attributes${body.id ? `/${body.id}` : ""}`, {
+              method: body.id ? "PUT" : "POST",
+              body: JSON.stringify(body)
+            });
+            toast(`Attribute ${body.id ? "updated" : "created"} successfully.`);
+            attrForm.reset();
+            attrForm.elements.id.value = "";
+            attrForm.elements.is_searchable.checked = true;
+            attrForm.elements.is_active.checked = true;
+            await loadAttributes(selectedCategoryId);
+          });
+        } catch (error) {
+          toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+        }
+      };
+    }
+
     document.querySelector("[data-clear]").onclick = () => {
       form.reset();
       [...form.elements.parent_category_id.options].forEach((option) => {
@@ -648,15 +750,25 @@ const Admin = (() => {
       form.elements.is_active.checked = true;
       form.elements.is_featured.checked = false;
       selectedCategoryId = "";
+      renderAttributeRows([]);
       attributePanel.hidden = true;
     };
     async function loadAttributes(categoryId) {
       selectedCategoryId = categoryId;
       attributePanel.hidden = !categoryId;
-      if (!categoryId) return;
-      const rows = await request(`/api/admin/categories/${categoryId}/attributes`);
-      renderAttributeRows(rows);
-      bindAttributeForm(rows);
+      if (!categoryId) {
+        renderAttributeRows([]);
+        bindAttributeForm([]);
+        return;
+      }
+      try {
+        const payload = await request(`/api/admin/categories/${categoryId}/attributes`);
+        const normalized = renderAttributeRows(payload);
+        bindAttributeForm(normalized);
+      } catch (error) {
+        renderAttributeRows([]);
+        toast("Category attributes could not be loaded. Please refresh and try again.", "error");
+      }
     }
     document.querySelectorAll("[data-edit]").forEach((button) => button.onclick = () => {
       const row = rows.find((item) => item.id === button.dataset.edit);
@@ -669,7 +781,7 @@ const Admin = (() => {
       form.elements.id.value = row.id;
       form.elements.is_featured.checked = row.is_featured;
       form.elements.is_active.checked = row.is_active;
-      loadAttributes(row.id).catch((error) => toast(error.message, "error"));
+      loadAttributes(row.id).catch(() => toast("Category attributes could not be loaded. Please refresh and try again.", "error"));
     });
     document.querySelectorAll("[data-delete]").forEach((button) => button.onclick = async () => {
       if (!confirm("Delete this category? Used categories will be deactivated instead of removed.")) return;
@@ -1569,73 +1681,6 @@ const Admin = (() => {
         toast(error.message, "error");
       }
     };
-    function renderAttributeRows(rows) {
-      document.querySelector("[data-attribute-rows]").innerHTML = rows.map((row) => {
-        const options = Array.isArray(row.options) ? row.options : [];
-        return `<tr><td>${esc(row.name)}<br><span class="muted">${esc(row.key)}</span></td><td>${esc(row.input_type)}</td><td>${esc(options.join(", "))}</td><td>${row.is_required ? "Yes" : "No"}</td><td>${row.is_active ? "Yes" : "No"}</td><td class="actions"><button class="btn secondary" data-edit-attribute="${esc(row.id)}">Edit</button><button class="btn danger" data-delete-attribute="${esc(row.id)}">Disable</button></td></tr>`;
-      }).join("") || `<tr><td colspan="6">No attributes configured.</td></tr>`;
-    }
-    function bindAttributeForm(rows) {
-      const attrForm = document.querySelector("[data-attribute-form]");
-      document.querySelector("[data-clear-attribute]").onclick = () => {
-        attrForm.reset();
-        attrForm.elements.id.value = "";
-        attrForm.elements.is_searchable.checked = true;
-        attrForm.elements.is_active.checked = true;
-      };
-      document.querySelectorAll("[data-edit-attribute]").forEach((button) => button.onclick = () => {
-        const row = rows.find((item) => item.id === button.dataset.editAttribute);
-        attrForm.elements.id.value = row.id;
-        attrForm.elements.name.value = row.name || "";
-        attrForm.elements.key.value = row.key || "";
-        attrForm.elements.input_type.value = row.input_type || "text";
-        attrForm.elements.display_order.value = row.display_order || 0;
-        attrForm.elements.options.value = Array.isArray(row.options) ? row.options.join("\n") : "";
-        attrForm.elements.is_required.checked = row.is_required;
-        attrForm.elements.is_filterable.checked = row.is_filterable;
-        attrForm.elements.is_searchable.checked = row.is_searchable;
-        attrForm.elements.is_active.checked = row.is_active;
-      });
-      document.querySelectorAll("[data-delete-attribute]").forEach((button) => button.onclick = async () => {
-        if (!confirm("Disable this category attribute? Existing listing values will be preserved.")) return;
-        try {
-          await withButtonLoading(button, "Disabling...", async () => {
-            await request(`/api/admin/categories/${selectedCategoryId}/attributes/${button.dataset.deleteAttribute}`, { method: "DELETE" });
-            toast("Attribute disabled.");
-            await loadAttributes(selectedCategoryId);
-          });
-        } catch (error) {
-          toast(error.message, "error");
-        }
-      });
-      attrForm.onsubmit = async (event) => {
-        event.preventDefault();
-        if (!selectedCategoryId) return toast("Select a category first.", "error");
-        const button = attrForm.querySelector('button[type="submit"]');
-        try {
-          await withButtonLoading(button, attrForm.elements.id.value ? "Updating..." : "Saving...", async () => {
-            const body = values(attrForm);
-            body.options = attrForm.elements.options.value;
-            body.is_required = attrForm.elements.is_required.checked;
-            body.is_filterable = attrForm.elements.is_filterable.checked;
-            body.is_searchable = attrForm.elements.is_searchable.checked;
-            body.is_active = attrForm.elements.is_active.checked;
-            await request(`/api/admin/categories/${selectedCategoryId}/attributes${body.id ? `/${body.id}` : ""}`, {
-              method: body.id ? "PUT" : "POST",
-              body: JSON.stringify(body)
-            });
-            toast(`Attribute ${body.id ? "updated" : "created"} successfully.`);
-            attrForm.reset();
-            attrForm.elements.id.value = "";
-            attrForm.elements.is_searchable.checked = true;
-            attrForm.elements.is_active.checked = true;
-            await loadAttributes(selectedCategoryId);
-          });
-        } catch (error) {
-          toast(error.message, "error");
-        }
-      };
-    }
   }
 
   async function admins() {
