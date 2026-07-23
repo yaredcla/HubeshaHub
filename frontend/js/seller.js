@@ -713,7 +713,7 @@ const SellerPortal = (() => {
       request("/api/marketplace/seller/fee-plans")
     ]);
     const fee = fees[0];
-    const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment"].includes(listing.status));
+    const listings = (listingsResult.items || []).filter((listing) => listing.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(listing.status));
     shell("payments", seller, `
       <div class="panel"><h2>Pay Listing Fee</h2><p class="muted">Each listing requires one verified listing-fee payment before review submission. Pending payments can be checked without starting another charge.</p></div>
       <div class="panel">
@@ -732,7 +732,8 @@ const SellerPortal = (() => {
     document.querySelectorAll("[data-pay-listing]").forEach((input) => input.addEventListener("change", updateTotals));
     updateTotals();
     const runningPayments = new Set();
-    document.querySelector("[data-pay]")?.addEventListener("click", async () => {
+    document.querySelector("[data-pay]")?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
       const listingIds = selectedIds();
       if (!listingIds.length) return toast("Select at least one unpaid listing.", "error");
       const key = `listing-fee:${listingIds.slice().sort().join(",")}`;

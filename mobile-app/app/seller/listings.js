@@ -73,7 +73,7 @@ export default function SellerListingsScreen() {
             {item.rejection_reason ? <Text style={styles.error}>{item.rejection_reason}</Text> : null}
             <View style={styles.actions}>
               {item.payment_status === "paid" && ["ready_for_submission", "rejected"].includes(item.status) ? <Button title="Submit review" variant="secondary" onPress={() => submit(item.id)} /> : null}
-              {item.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment"].includes(item.status) ? <Button title="Pay with Chapa" loading={paying === item.id} onPress={() => payForListing(item.id)} /> : null}
+              {item.payment_status !== "paid" && ["draft", "rejected", "ready_for_submission", "approved_for_payment", "expired"].includes(item.status) ? <Button title="Pay with Chapa" loading={paying === item.id} onPress={() => payForListing(item.id)} /> : null}
             </View>
           </View>
         )}
