@@ -190,6 +190,27 @@ tr:hover td { background: rgba(7, 131, 66, .035); }
   color: var(--ink);
 }
 .seller-check-row input { width: 20px; height: 20px; accent-color: var(--brand); flex: 0 0 auto; }
+.ai-assistant-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  margin: 10px 0 16px;
+  border: 1px solid rgba(226, 165, 26, .32);
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(7, 131, 66, .08), rgba(240, 179, 35, .13));
+}
+.ai-assistant-box p { margin: 4px 0 0; }
+.ai-result {
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffdf7;
+}
+.ai-result details { margin-top: 8px; }
+.ai-result summary { cursor: pointer; font-weight: 850; color: var(--brand-dark); }
 .listing-progress {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

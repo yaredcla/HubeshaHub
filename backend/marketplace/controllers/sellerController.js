@@ -5,6 +5,7 @@ const categoryService = require("../services/categoryService");
 const categoryRequestService = require("../services/categoryRequestService");
 const marketplaceOrderService = require("../services/marketplaceOrderService");
 const notificationService = require("../services/notificationService");
+const aiListingAssistantService = require("../services/aiListingAssistantService");
 
 function notEnabled(req, res) {
   res.status(501).json({
@@ -81,6 +82,22 @@ async function getListing(req, res, next) {
 async function createListing(req, res, next) {
   try {
     res.status(201).json(await sellerListingService.createListing(req.seller.id, req.body));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function aiStatus(req, res, next) {
+  try {
+    res.json(aiListingAssistantService.status());
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function generateListingWithAi(req, res, next) {
+  try {
+    res.json(await aiListingAssistantService.generateListingDraft(req.seller.id, req.body));
   } catch (error) {
     next(error);
   }
@@ -286,6 +303,8 @@ module.exports = {
   categories,
   listListings,
   getListing,
+  aiStatus,
+  generateListingWithAi,
   createListing,
   updateListing,
   deleteListing,

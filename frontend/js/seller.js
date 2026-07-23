@@ -309,6 +309,15 @@ const SellerPortal = (() => {
     return `<div class="listing-progress" aria-label="Listing progress">${["Draft", "Review", "Payment", "Published"].map((label, index) => `<span class="${index + 1 <= active ? "active" : ""}">${esc(label)}</span>`).join("")}</div>`;
   }
 
+  function matchCategoryId(categories, suggestedCategory) {
+    const wanted = String(suggestedCategory || "").trim().toLowerCase();
+    if (!wanted) return "";
+    const exact = categories.find((category) => category.name.toLowerCase() === wanted);
+    if (exact) return exact.id;
+    const partial = categories.find((category) => wanted.includes(category.name.toLowerCase()) || category.name.toLowerCase().includes(wanted));
+    return partial?.id || "";
+  }
+
   async function notificationRequest(path, options = {}) {
     const res = await fetch(`/api/marketplace/seller/notifications${path}`, {
       ...options,
@@ -640,6 +649,7 @@ const SellerPortal = (() => {
       request("/api/marketplace/seller/categories"),
       id ? request(`/api/marketplace/seller/listings/${id}`) : Promise.resolve(null)
     ]);
+    const aiStatus = await request("/api/marketplace/seller/ai/status").catch(() => ({ enabled: false }));
     if (!categories.length) {
       shell(id ? "listings" : "createListing", seller, `
         <div class="panel">
@@ -652,6 +662,14 @@ const SellerPortal = (() => {
     shell(id ? "listings" : "createListing", seller, `
       <form class="panel" data-listing-form>
         <h2>${id ? "Edit Listing" : "Create Listing"}</h2>
+        <div class="ai-assistant-box">
+          <div>
+            <strong>AI Listing Assistant</strong>
+            <p class="muted">Generate a draft from your current title, notes, category, condition, and uploaded image links. Review everything before saving.</p>
+          </div>
+          ${aiStatus.enabled ? `<button class="btn secondary" data-ai-generate type="button">Generate with AI</button>` : `<span class="muted">AI assistant is not available yet.</span>`}
+        </div>
+        <div class="ai-result" data-ai-result hidden></div>
         <div class="grid">
           <label>Title<input class="field" name="title" required value="${esc(listing?.title || "")}"></label>
           <label>Category<select class="field" name="category_id" required>${categories.map((category) => `<option value="${category.id}" ${listing?.category_id === category.id ? "selected" : ""}>${esc(category.name)}</option>`).join("")}</select></label>
@@ -669,6 +687,43 @@ const SellerPortal = (() => {
       <div class="panel"><h3>Listing fee</h3><p class="muted">Submit your listing for admin review first. After admin approval, pay the listing fee to publish automatically.</p><p><strong>Status:</strong> ${esc(listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid")}</p>${listing.payment_transaction_reference ? `<p class="muted">Reference: ${esc(listing.payment_transaction_reference)}</p>` : ""}${listing.payment_status === "paid" ? `<p class="success-text">Payment confirmed. This listing is published.</p>` : listing.status === "approved_for_payment" ? `<a class="btn secondary" href="listing-payment.html?id=${esc(id)}">${listing.payment_status === "pending" ? "Check payment status" : "Pay listing fee"}</a>` : `<p class="muted">Payment opens after admin approval.</p>`}</div>` : ""}`);
     const form = document.querySelector("[data-listing-form]");
     form.condition.value = listing?.condition || "new";
+    document.querySelector("[data-ai-generate]")?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      const formData = values(form);
+      clearFieldErrors(document);
+      setButtonLoading(button, true, "Generating...");
+      try {
+        const selectedCategory = categories.find((category) => category.id === formData.category_id);
+        const result = await request("/api/marketplace/seller/ai/generate-listing", {
+          method: "POST",
+          body: JSON.stringify({
+            product_name: formData.title || formData.brand,
+            seller_notes: formData.description,
+            condition: formData.condition,
+            category: selectedCategory?.name || "",
+            image_urls: (listing?.images || []).map((image) => image.url).filter(Boolean),
+            listing_id: id || ""
+          })
+        });
+        const suggestion = result.suggestion || {};
+        if (suggestion.title) form.elements.title.value = suggestion.title;
+        if (suggestion.description) form.elements.description.value = suggestion.description;
+        const categoryId = matchCategoryId(categories, suggestion.suggested_category);
+        if (categoryId) form.elements.category_id.value = categoryId;
+        const aiResult = document.querySelector("[data-ai-result]");
+        aiResult.hidden = false;
+        aiResult.innerHTML = `
+          <strong>AI suggestion added. Review before saving.</strong>
+          ${suggestion.suggested_category ? `<p class="muted">Suggested category: ${esc(suggestion.suggested_category)}</p>` : ""}
+          ${suggestion.keywords?.length ? `<p class="muted">Keywords: ${suggestion.keywords.map(esc).join(", ")}</p>` : ""}
+          ${suggestion.title_am || suggestion.description_am ? `<details><summary>Amharic draft</summary>${suggestion.title_am ? `<p><strong>${esc(suggestion.title_am)}</strong></p>` : ""}${suggestion.description_am ? `<p>${esc(suggestion.description_am)}</p>` : ""}</details>` : ""}`;
+        toast("AI draft generated. Please review it before saving.");
+      } catch (error) {
+        if (!showFieldErrors(form, error)) toast(error.message, "error");
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]');
