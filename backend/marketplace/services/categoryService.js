@@ -11,7 +11,8 @@ async function getSellerCategoryAttributes(categoryId) {
     error.status = 404;
     throw error;
   }
-  return categoryRepository.listActiveAttributes(categoryId);
+  const attributes = await categoryRepository.listActiveAttributes(categoryId);
+  return { categoryId: category.id, attributes: Array.isArray(attributes) ? attributes : [] };
 }
 
 module.exports = { getPublicCategories, getSellerCategoryAttributes };
