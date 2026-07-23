@@ -19,6 +19,7 @@ const marketplaceRoutes = require("./marketplace");
 const checkoutRoutes = require("./checkout/routes");
 const { sellerAuthStack } = require("./marketplace/auth/sellerSession");
 const chapaService = require("./marketplace/payments/chapaService");
+const aiListingAssistantService = require("./marketplace/services/aiListingAssistantService");
 const { googleAuthConfigured } = require("./marketplace/auth/sellerSession");
 
 const app = express();
@@ -128,6 +129,7 @@ async function start() {
   await runMigrations();
   app.listen(PORT, () => {
     const chapaConfig = chapaService.configStatus();
+    const aiConfig = aiListingAssistantService.startupSummary();
     console.log("Express started");
     console.log(`Server running on port ${PORT}`);
     console.log(`Server running at http://localhost:${PORT}`);
@@ -136,6 +138,7 @@ async function start() {
     console.log(`Google callback URL: ${process.env.GOOGLE_CALLBACK_URL || "(missing)"}`);
     console.log(`Chapa secret configured: ${chapaConfig.secretConfigured ? "yes" : "no"}`);
     console.log(`Chapa webhook secret configured: ${chapaConfig.webhookSecretConfigured ? "yes" : "no"}`);
+    console.log(`AI listing assistant enabled: ${aiConfig.enabled ? "yes" : "no"}; provider: ${aiConfig.provider}; model: ${aiConfig.model}; key configured: ${aiConfig.configured ? "yes" : "no"}`);
     console.log(`Marketplace payment callback URL: ${chapaConfig.callbackUrl}`);
     console.log(`Marketplace payment return URL: ${chapaConfig.returnUrl}`);
     console.log(`Marketplace payment cancel URL: ${chapaConfig.cancelUrl}`);

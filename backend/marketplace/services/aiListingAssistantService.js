@@ -1,18 +1,19 @@
+const { GoogleGenAI, Type } = require("@google/genai");
 const aiRepository = require("../repositories/aiRepository");
 const categoryRepository = require("../repositories/categoryRepository");
 
 const feature = "listing_assistant";
-const provider = "openai";
+const provider = "gemini";
 const maxPromptLength = Number(process.env.AI_LISTING_MAX_PROMPT_CHARS || 2500);
 const dailyLimit = Number(process.env.AI_DAILY_SELLER_LIMIT || 20);
 const timeoutMs = Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000);
 
 function enabled() {
-  return process.env.AI_LISTING_ASSISTANT_ENABLED === "true" && Boolean(process.env.OPENAI_API_KEY);
+  return process.env.AI_LISTING_ASSISTANT_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY);
 }
 
 function modelName() {
-  return process.env.OPENAI_MODEL || "gpt-5";
+  return process.env.GEMINI_MODEL || "gemini-2.5-flash";
 }
 
 function cleanText(value, max = 500) {
@@ -71,90 +72,94 @@ function compactSuggestion(value = {}) {
   return suggestion;
 }
 
-function parseOpenAiJson(response) {
-  if (response.output_text) return JSON.parse(response.output_text);
-  const text = (response.output || [])
-    .flatMap((item) => item.content || [])
-    .map((part) => part.text || "")
-    .join("")
-    .trim();
+function geminiClient() {
+  return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+}
+
+function withTimeout(promise) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("AI request timed out. Please try again."), { status: 504 })), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function parseGeminiJson(response) {
+  const text = String(
+    response?.text ||
+    (response?.candidates || [])
+      .flatMap((candidate) => candidate?.content?.parts || [])
+      .map((part) => part.text || "")
+      .join("")
+  ).trim();
   if (!text) throw Object.assign(new Error("AI returned an empty response."), { status: 502 });
   return JSON.parse(text);
 }
 
-async function callOpenAi(input, categories) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+async function callGemini(input, categories) {
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
+    const response = await withTimeout(
+      geminiClient().models.generateContent({
         model: modelName(),
-        input: [
-          {
-            role: "system",
-            content: [
-              {
-                type: "input_text",
-                text: "You help Ethiopian marketplace sellers write accurate listings. Return only JSON. Do not invent price, brand, model, size, warranty, specifications, or availability unless the seller supplied them."
-              }
-            ]
-          },
-          {
-            role: "user",
-            content: [
-              {
-                type: "input_text",
-                text: JSON.stringify({
-                  task: "Create a seller-reviewed marketplace listing draft for Habesha Hub.",
-                  allowed_categories: categories.map((category) => category.name),
-                  seller_input: input,
-                  required_output: ["title", "description", "suggested_category", "keywords", "title_am", "description_am"]
-                })
-              }
-            ]
-          }
+        contents: [
+          JSON.stringify({
+            task: "Create a seller-reviewed marketplace listing draft for Habesha Hub.",
+            allowed_categories: categories.map((category) => category.name),
+            seller_input: input,
+            required_output: ["title", "description", "suggested_category", "keywords", "title_am", "description_am"]
+          })
         ],
-        text: {
-          format: {
-            type: "json_schema",
-            name: "habesha_listing_suggestion",
-            strict: true,
-            schema: {
-              type: "object",
-              additionalProperties: false,
-              required: ["title", "description", "suggested_category", "keywords", "title_am", "description_am"],
-              properties: {
-                title: { type: "string" },
-                description: { type: "string" },
-                suggested_category: { type: "string" },
-                keywords: { type: "array", items: { type: "string" } },
-                title_am: { type: "string" },
-                description_am: { type: "string" }
-              }
+        config: {
+          systemInstruction: "You help Ethiopian marketplace sellers write accurate listings. Return only JSON. Do not invent price, brand, model, size, warranty, specifications, or availability unless the seller supplied them.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            propertyOrdering: ["title", "description", "suggested_category", "keywords", "title_am", "description_am"],
+            required: ["title", "description", "suggested_category", "keywords", "title_am", "description_am"],
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              suggested_category: { type: Type.STRING },
+              keywords: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              },
+              title_am: { type: Type.STRING },
+              description_am: { type: Type.STRING }
             }
           }
         }
       })
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const message = payload?.error?.message || payload?.message || "AI provider request failed.";
-      throw Object.assign(new Error(message), { status: response.status >= 500 ? 502 : response.status, providerResponse: payload });
-    }
-    return compactSuggestion(parseOpenAiJson(payload));
+    );
+    return compactSuggestion(parseGeminiJson(response));
   } catch (error) {
-    if (error.name === "AbortError") throw Object.assign(new Error("AI request timed out. Please try again."), { status: 504 });
     if (error instanceof SyntaxError) throw Object.assign(new Error("AI returned invalid JSON."), { status: 502 });
+    if (!error.status && error.message) {
+      const statusMatch = error.message.match(/\b(4\d\d|5\d\d)\b/);
+      const status = statusMatch ? Number(statusMatch[1]) : 502;
+      throw Object.assign(new Error(error.message), { status: status >= 500 ? 502 : status });
+    }
     throw error;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+function status() {
+  return {
+    enabled: enabled(),
+    configured: Boolean(process.env.GEMINI_API_KEY),
+    provider,
+    model: enabled() ? modelName() : "",
+    daily_limit: dailyLimit
+  };
+}
+
+function startupSummary() {
+  return {
+    enabled: enabled(),
+    configured: Boolean(process.env.GEMINI_API_KEY),
+    provider,
+    model: modelName()
+  };
 }
 
 async function generateListingDraft(sellerId, body) {
@@ -175,7 +180,7 @@ async function generateListingDraft(sellerId, body) {
 
   const categories = await categoryRepository.listSellerCategories();
   try {
-    const suggestion = await callOpenAi(data, categories);
+    const suggestion = await callGemini(data, categories);
     await aiRepository.createAiLog({
       sellerId,
       listingId: data.listing_id || null,
@@ -202,13 +207,4 @@ async function generateListingDraft(sellerId, body) {
   }
 }
 
-function status() {
-  return {
-    enabled: enabled(),
-    configured: Boolean(process.env.OPENAI_API_KEY),
-    model: enabled() ? modelName() : "",
-    daily_limit: dailyLimit
-  };
-}
-
-module.exports = { generateListingDraft, status };
+module.exports = { generateListingDraft, status, startupSummary };
