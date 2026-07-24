@@ -9,46 +9,69 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;650;750;850&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body data-storefront-page="initHome">
+<body data-storefront-page="initHome" class="home-page">
   <div class="topbar"><div class="container"><span data-announcement></span><span>Ethio: <b data-ethio></b> | Safaricom: <b data-safaricom></b></span></div></div>
   <header class="site-header"><nav class="container nav" data-nav></nav></header>
   <main>
-    <section class="hero">
-      <div class="container hero-content">
-        <h1 data-hero-title></h1>
-        <p data-hero-subtitle></p>
-        <a class="btn" data-hero-button href="products.html"></a>
-        <div class="banner" data-promo></div>
+    <section class="home-hero">
+      <div class="container home-hero-grid">
+        <div class="home-hero-copy">
+          <span class="home-kicker">Trusted marketplace for Ethiopia</span>
+          <h1 data-hero-title>Everything you need. One trusted marketplace.</h1>
+          <p data-hero-subtitle></p>
+          <form class="home-search" data-home-search>
+            <input class="field" name="q" placeholder="Search phones, shoes, beauty, home goods">
+            <button class="btn" type="submit">Search</button>
+          </form>
+          <div class="home-hero-actions">
+            <a class="btn" data-hero-button href="products.html">Shop Products</a>
+            <a class="btn secondary" href="marketplace.html">Marketplace</a>
+          </div>
+          <p class="home-promo" data-promo></p>
+        </div>
+        <div class="home-hero-media">
+          <img data-hero-image alt="Habesha Hub marketplace products" loading="eager">
+        </div>
       </div>
     </section>
-    <section class="section">
+    <section class="section home-section">
       <div class="container">
-        <div class="section-head"><h2 class="section-title">Featured Categories</h2><a class="btn ghost" href="categories.html">View All</a></div>
+        <div class="section-head"><div><span class="home-section-label">Popular Categories</span><h2 class="section-title">Shop by category</h2></div><a class="btn ghost" href="categories.html">View All</a></div>
         <div class="grid categories" data-featured-categories></div>
       </div>
     </section>
-    <section class="section tutorial-videos-section" data-tutorial-videos-section>
+    <section class="section home-section">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title" data-tutorial-videos-heading>Learn Habesha Hub in Minutes</h2>
-            <p class="muted" data-tutorial-videos-description>Everything you need to know about buying, selling, contacting sellers, and delivery.</p>
-          </div>
-        </div>
-        <div class="tutorial-video-grid" data-tutorial-video-grid></div>
-        <div class="tutorial-support-card" data-tutorial-support-card></div>
-      </div>
-    </section>
-    <section class="section">
-      <div class="container">
-        <div class="section-head"><h2 class="section-title">Featured Products</h2><a class="btn ghost" href="products.html">Shop Products</a></div>
+        <div class="section-head"><div><span class="home-section-label">Featured Products</span><h2 class="section-title">Fresh picks for you</h2></div><a class="btn ghost" href="products.html">Shop Products</a></div>
         <div class="grid products" data-featured-products></div>
       </div>
     </section>
-    <section class="section">
+    <section class="section home-section">
       <div class="container">
-        <div class="section-head"><h2 class="section-title">New Arrivals</h2></div>
-        <div class="grid products" data-new-products></div>
+        <article class="home-seller-card">
+          <div>
+            <span class="home-section-label">Sell on Habesha Hub</span>
+            <h2>Reach buyers across Ethiopia.</h2>
+            <p>List your products, receive customer orders, and grow with a marketplace built for Ethiopian sellers.</p>
+          </div>
+          <a class="btn" href="/sell/login.html">Become a Seller</a>
+        </article>
+      </div>
+    </section>
+    <section class="section home-section">
+      <div class="container">
+        <div class="section-head compact"><div><span class="home-section-label">Why Habesha Hub</span><h2 class="section-title">Simple, trusted, supported.</h2></div></div>
+        <div class="home-trust-grid">
+          <article><span>01</span><h3>Trusted Sellers</h3><p>Browse curated products and marketplace listings from approved sellers.</p></article>
+          <article><span>02</span><h3>Secure Shopping</h3><p>Submit your cart and confirm details with clear order references.</p></article>
+          <article><span>03</span><h3>Fast Support</h3><p>Contact support through phone and social channels whenever you need help.</p></article>
+        </div>
+      </div>
+    </section>
+    <section class="section home-section home-final-cta">
+      <div class="container">
+        <h2>Ready to find your next product?</h2>
+        <a class="btn" href="products.html">Start Shopping</a>
       </div>
     </section>
   </main>

@@ -612,6 +612,18 @@ function marketplaceCard(listing) {
     </article>`;
 }
 
+function homeCategoryCard(category) {
+  const image = category.icon_url || category.image_url || "";
+  return `
+    <article class="home-category-card">
+      <a href="products.html?category=${escapeHtml(category.slug)}">
+        <span class="home-category-icon">${image ? `<img src="${escapeHtml(image)}" alt="">` : escapeHtml((category.name || "?").slice(0, 1))}</span>
+        <strong>${escapeHtml(category.name)}</strong>
+        <small>${Number(category.product_count || category.listing_count || 0)} items</small>
+      </a>
+    </article>`;
+}
+
 function bindMarketplaceCards(listings) {
   document.querySelectorAll("[data-add-marketplace]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -644,26 +656,36 @@ async function initHome() {
   setupNav("home");
   await loadSite();
   const s = siteState.settings;
-  const hero = document.querySelector(".hero");
-  hero?.style.setProperty("--hero-image", `url("${s.hero_background_image}")`);
-  document.querySelector("[data-hero-title]").textContent = s.hero_title || "";
+  const heroImage = document.querySelector("[data-hero-image]");
+  if (heroImage) {
+    heroImage.src = s.hero_background_image || "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1200&q=80";
+    heroImage.onerror = () => { heroImage.hidden = true; };
+  }
+  document.querySelector("[data-hero-title]").textContent = s.hero_title || "Everything you need. One trusted marketplace.";
   document.querySelector("[data-hero-subtitle]").textContent = s.hero_subtitle || "";
   const heroButton = document.querySelector("[data-hero-button]");
-  heroButton.textContent = s.hero_button_text || "Explore Products";
+  heroButton.textContent = s.hero_button_text || "Shop Products";
   heroButton.href = s.hero_button_link || "products.html";
   document.querySelector("[data-promo]").textContent = s.promotional_banner || "";
+  document.querySelector("[data-home-search]")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const query = new FormData(event.currentTarget).get("q");
+    const params = new URLSearchParams();
+    if (String(query || "").trim()) params.set("q", String(query).trim());
+    location.href = `products.html${params.toString() ? `?${params}` : ""}`;
+  });
 
-  const [categories, featured, newest] = await Promise.all([
+  const [categories, featured] = await Promise.all([
     api.get("/api/categories"),
-    api.get("/api/products?featured=true&limit=8"),
-    api.get("/api/products?new=true&limit=8")
+    api.get("/api/products?featured=true&limit=8")
   ]);
-  document.querySelector("[data-featured-categories]").innerHTML = categories.filter((c) => c.is_featured).slice(0, 6).map(categoryCard).join("");
-  document.querySelector("[data-featured-products]").innerHTML = featured.items.map(productCard).join("");
-  document.querySelector("[data-new-products]").innerHTML = newest.items.map(productCard).join("");
-  bindAddButtons([...featured.items, ...newest.items]);
-  bindProductImagePreviews([...featured.items, ...newest.items]);
-  renderTutorialVideos();
+  const featuredCategories = categories.filter((c) => c.is_featured).slice(0, 8);
+  const categoryRows = featuredCategories.length ? featuredCategories : categories.slice(0, 8);
+  document.querySelector("[data-featured-categories]").innerHTML = categoryRows.map(homeCategoryCard).join("");
+  const featuredItems = Array.isArray(featured.items) ? featured.items : [];
+  document.querySelector("[data-featured-products]").innerHTML = featuredItems.slice(0, 8).map(productCard).join("") || `<p class="muted">Featured products are coming soon.</p>`;
+  bindAddButtons(featuredItems);
+  bindProductImagePreviews(featuredItems);
 }
 
 function ensureImagePreviewModal() {
