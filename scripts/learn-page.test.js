@@ -51,7 +51,7 @@ test("YouTube tutorial cards use safe external links and lazy thumbnails", () =>
 
 test("mobile tutorial layout is present", () => {
   const css = read("frontend/css/styles.css");
-  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(css, /@media \(max-width: 899px\)/);
   assert.match(css, /\.tutorial-video-grid \{ grid-template-columns: 1fr; \}/);
   assert.match(css, /\.learn-video-grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
 });

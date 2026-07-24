@@ -488,10 +488,11 @@ function renderFooter() {
 function setupNav(active) {
   const nav = document.querySelector("[data-nav]");
   if (!nav) return;
+  const menuId = `public-menu-${active || "page"}`;
   nav.innerHTML = `
     <a class="brand" href="index.html" aria-label="Habesha Hub homepage"><span data-logo></span><span data-site-name>Habesha Hub</span></a>
-    <button class="btn secondary mobile-toggle" data-menu type="button">Menu</button>
-    <div class="nav-links">
+    <button class="btn secondary mobile-toggle" data-menu type="button" aria-controls="${menuId}" aria-expanded="false" aria-label="Open navigation menu">Menu</button>
+    <div class="nav-links" id="${menuId}" data-nav-links>
       <a href="index.html" class="${active === "home" ? "active" : ""}">Home</a>
       <a href="products.html" class="${active === "products" ? "active" : ""}">Products</a>
       <a href="marketplace.html" class="${active === "marketplace" ? "active" : ""}">Marketplace</a>
@@ -501,10 +502,32 @@ function setupNav(active) {
       <a href="learn.html" class="${active === "learn" ? "active" : ""}">Learn</a>
       <button class="btn secondary sell-nav-button" data-sell-button type="button">Sell</button>
     </div>`;
-  nav.querySelector("[data-menu]")?.addEventListener("click", () => {
-    nav.querySelector(".nav-links").classList.toggle("open");
+  const menuButton = nav.querySelector("[data-menu]");
+  const navLinks = nav.querySelector("[data-nav-links]");
+  const closeMenu = () => {
+    navLinks?.classList.remove("open");
+    menuButton?.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("nav-open");
+  };
+  const toggleMenu = () => {
+    const isOpen = !navLinks?.classList.contains("open");
+    navLinks?.classList.toggle("open", isOpen);
+    menuButton?.setAttribute("aria-expanded", String(isOpen));
+    document.body.classList.toggle("nav-open", isOpen);
+  };
+  menuButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleMenu();
+  });
+  navLinks?.querySelectorAll("a").forEach((link) => link.addEventListener("click", closeMenu));
+  document.addEventListener("click", (event) => {
+    if (!nav.contains(event.target)) closeMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeMenu();
   });
   nav.querySelector("[data-sell-button]")?.addEventListener("click", async () => {
+    closeMenu();
     try {
       const status = await api.get("/api/marketplace/auth/status", { credentials: "include" });
       location.href = status.redirect_to || "/api/marketplace/auth/google";
