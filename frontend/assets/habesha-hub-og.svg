@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Habesha Hub</title>
+  <desc id="desc">Habesha Hub online marketplace in Ethiopia</desc>
+  <rect width="1200" height="630" fill="#f8faf8"/>
+  <path d="M0 0h1200v138H0z" fill="#0f7138"/>
+  <path d="M0 492h1200v138H0z" fill="#b42335"/>
+  <path d="M0 138h1200v354H0z" fill="#f3c43a"/>
+  <rect x="86" y="76" width="1028" height="478" rx="42" fill="#ffffff" opacity="0.94"/>
+  <text x="120" y="266" fill="#102018" font-family="Arial, Helvetica, sans-serif" font-size="92" font-weight="700">Habesha Hub</text>
+  <text x="124" y="350" fill="#496156" font-family="Arial, Helvetica, sans-serif" font-size="38">Online Marketplace in Ethiopia</text>
+  <text x="124" y="426" fill="#0f7138" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700">Shop products. Discover sellers. Sell online.</text>
+</svg>

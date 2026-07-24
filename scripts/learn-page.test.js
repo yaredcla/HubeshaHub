@@ -8,7 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 test("learn.html exists and boots through the storefront Learn initializer", () => {
   const html = read("frontend/learn.html");
-  assert.match(html, /<title>Learn Habesha Hub<\/title>/);
+  assert.match(html, /<title>Learn How to Use Habesha Hub \| Video Guides<\/title>/);
   assert.match(html, /data-storefront-page="initLearn"/);
   assert.match(html, /data-tutorial-videos-section/);
 });

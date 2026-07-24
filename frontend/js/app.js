@@ -262,14 +262,13 @@ function updateCartBadge() {
 async function loadSite() {
   siteState = await api.get("/api/site");
   const s = siteState.settings;
-  document.title = s.browser_title || s.website_name || "China Imports";
   setFavicon(s.favicon_url);
   document.querySelectorAll("[data-site-name]").forEach((node) => {
-    node.textContent = s.website_name || "China Imports";
+      node.textContent = s.website_name || "Habesha Hub";
   });
   document.querySelectorAll("[data-logo]").forEach((node) => {
     if (s.logo_url) {
-      node.innerHTML = `<img src="${s.logo_url}" alt="${s.website_name || "Logo"}">`;
+      node.innerHTML = `<img src="${s.logo_url}" alt="Habesha Hub">`;
     }
   });
   document.querySelectorAll("[data-announcement]").forEach((node) => {
@@ -314,6 +313,31 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+function setMeta(selector, value) {
+  const node = document.head.querySelector(selector);
+  if (node && value) node.setAttribute("content", value);
+}
+
+function setCanonical(url) {
+  const node = document.head.querySelector('link[rel="canonical"]');
+  if (node && url) node.setAttribute("href", url);
+}
+
+function upsertJsonLd(id, data) {
+  let node = document.getElementById(id);
+  if (!node) {
+    node = document.createElement("script");
+    node.type = "application/ld+json";
+    node.id = id;
+    document.head.appendChild(node);
+  }
+  node.textContent = JSON.stringify(data);
+}
+
+function publicPageUrl(pathname = location.pathname) {
+  return `${location.origin}${pathname}${location.search || ""}`;
 }
 
 function extractYouTubeVideoId(value) {
@@ -450,7 +474,7 @@ function renderFooter() {
   footer.innerHTML = `
     <div class="container footer-grid">
       <div>
-        <strong>${s.website_name || "China Imports"}</strong>
+        <strong>${s.website_name || "Habesha Hub"}</strong>
         <p class="muted">${s.footer_text || ""}</p>
         <small>${s.copyright || ""}</small>
       </div>
@@ -465,7 +489,7 @@ function setupNav(active) {
   const nav = document.querySelector("[data-nav]");
   if (!nav) return;
   nav.innerHTML = `
-    <a class="brand" href="index.html"><span data-logo></span><span data-site-name>China Imports</span></a>
+    <a class="brand" href="index.html" aria-label="Habesha Hub homepage"><span data-logo></span><span data-site-name>Habesha Hub</span></a>
     <button class="btn secondary mobile-toggle" data-menu type="button">Menu</button>
     <div class="nav-links">
       <a href="index.html" class="${active === "home" ? "active" : ""}">Home</a>
@@ -674,8 +698,8 @@ async function initHome() {
     heroImage.src = s.hero_background_image || "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1200&q=80";
     heroImage.onerror = () => { heroImage.hidden = true; };
   }
-  document.querySelector("[data-hero-title]").textContent = s.hero_title || "Everything you need. One trusted marketplace.";
-  document.querySelector("[data-hero-subtitle]").textContent = s.hero_subtitle || "";
+  document.querySelector("[data-hero-title]").textContent = s.hero_title || "Habesha Hub connects buyers and sellers in Ethiopia.";
+  document.querySelector("[data-hero-subtitle]").textContent = s.hero_subtitle || "Browse products, discover trusted marketplace listings, and sell online through one simple Ethiopian marketplace.";
   const heroButton = document.querySelector("[data-hero-button]");
   heroButton.textContent = s.hero_button_text || "Shop Products";
   heroButton.href = s.hero_button_link || "products.html";
@@ -1027,6 +1051,35 @@ async function initMarketplaceDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const listing = await api.get(`/api/marketplace/listings/${encodeURIComponent(id)}`);
+  const images = marketplaceImages(listing);
+  const listingUrl = publicPageUrl();
+  const listingDescription = listing.description || `Marketplace listing on Habesha Hub in Ethiopia.`;
+  document.title = `${listing.title} | Habesha Hub Marketplace`;
+  setCanonical(listingUrl);
+  setMeta('meta[name="description"]', listingDescription.slice(0, 155));
+  setMeta('meta[property="og:title"]', `${listing.title} | Habesha Hub Marketplace`);
+  setMeta('meta[property="og:description"]', listingDescription.slice(0, 200));
+  setMeta('meta[property="og:url"]', listingUrl);
+  setMeta('meta[property="og:image"]', images[0]?.url || "https://hubeshahub.onrender.com/assets/habesha-hub-og.svg");
+  setMeta('meta[property="og:image:alt"]', listing.title);
+  setMeta('meta[name="twitter:title"]', `${listing.title} | Habesha Hub Marketplace`);
+  setMeta('meta[name="twitter:description"]', listingDescription.slice(0, 200));
+  setMeta('meta[name="twitter:image"]', images[0]?.url || "https://hubeshahub.onrender.com/assets/habesha-hub-og.svg");
+  upsertJsonLd("listing-jsonld", {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": listing.title,
+    "description": listingDescription,
+    "image": images.map((image) => image.url),
+    "url": listingUrl,
+    "offers": {
+      "@type": "Offer",
+      "price": String(Number(listing.price_etb || 0)),
+      "priceCurrency": "ETB",
+      "availability": Number(listing.stock_quantity || 0) > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      "url": listingUrl
+    }
+  });
   document.querySelector("[data-title]").textContent = listing.title;
   document.querySelector("[data-category]").textContent = listing.category_name || "Marketplace";
   document.querySelector("[data-price]").textContent = money(listing.price_etb);
@@ -1048,7 +1101,6 @@ async function initMarketplaceDetail() {
       document.querySelector("[data-stock]").textContent = selected ? `${Number(selected.stock_quantity || 0)} available` : `${Number(listing.stock_quantity || 0)} available`;
     });
   }
-  const images = marketplaceImages(listing);
   const main = document.querySelector("[data-main-image]");
   const notice = document.createElement("div");
   notice.className = "gallery-notice";
@@ -1118,6 +1170,35 @@ async function initProductDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const product = await api.get(`/api/products/${id}`);
+  const images = getProductImages(product);
+  const productUrl = publicPageUrl();
+  const productDescription = product.description || `${product.name} available on Habesha Hub in Ethiopia.`;
+  document.title = `${product.name} | Habesha Hub`;
+  setCanonical(productUrl);
+  setMeta('meta[name="description"]', productDescription.slice(0, 155));
+  setMeta('meta[property="og:title"]', `${product.name} | Habesha Hub`);
+  setMeta('meta[property="og:description"]', productDescription.slice(0, 200));
+  setMeta('meta[property="og:url"]', productUrl);
+  setMeta('meta[property="og:image"]', images[0]?.url || "https://hubeshahub.onrender.com/assets/habesha-hub-og.svg");
+  setMeta('meta[property="og:image:alt"]', product.name);
+  setMeta('meta[name="twitter:title"]', `${product.name} | Habesha Hub`);
+  setMeta('meta[name="twitter:description"]', productDescription.slice(0, 200));
+  setMeta('meta[name="twitter:image"]', images[0]?.url || "https://hubeshahub.onrender.com/assets/habesha-hub-og.svg");
+  upsertJsonLd("product-jsonld", {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": product.name,
+    "description": productDescription,
+    "image": images.map((image) => image.url),
+    "url": productUrl,
+    "offers": {
+      "@type": "Offer",
+      "price": String(Number(product.price || 0)),
+      "priceCurrency": "ETB",
+      "availability": product.stock_status === "out_of_stock" ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+      "url": productUrl
+    }
+  });
   document.querySelector("[data-title]").textContent = product.name;
   document.querySelector("[data-category]").textContent = product.category_name || "General";
   document.querySelector("[data-price]").textContent = money(product.price);
@@ -1140,7 +1221,6 @@ async function initProductDetail() {
     });
   }
   const main = document.querySelector("[data-main-image]");
-  const images = getProductImages(product);
   const galleryNotice = document.createElement("div");
   galleryNotice.className = "gallery-notice";
   galleryNotice.hidden = true;

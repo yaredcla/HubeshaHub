@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const path = require("path");
+const fs = require("fs/promises");
 const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
@@ -25,7 +26,42 @@ const { googleAuthConfigured } = require("./marketplace/auth/sellerSession");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const API_BASE_URL = process.env.API_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || "https://hubeshahub.onrender.com").replace(/\/+$/, "");
 const frontendPath = path.join(__dirname, "..", "frontend");
+
+const publicHtmlPages = new Map([
+  ["/", "index.html"],
+  ["/index.html", "index.html"],
+  ["/products.html", "products.html"],
+  ["/product.html", "product.html"],
+  ["/marketplace.html", "marketplace.html"],
+  ["/marketplace-listing.html", "marketplace-listing.html"],
+  ["/categories.html", "categories.html"],
+  ["/contact.html", "contact.html"],
+  ["/learn.html", "learn.html"],
+  ["/cart.html", "cart.html"],
+  ["/404.html", "404.html"]
+]);
+
+function escapeHtmlAttribute(value = "") {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function injectVerificationMeta(html) {
+  const token = process.env.GOOGLE_SITE_VERIFICATION;
+  if (!token || html.includes('name="google-site-verification"')) return html;
+  const meta = `  <meta name="google-site-verification" content="${escapeHtmlAttribute(token)}">\n`;
+  return html.replace("</head>", `${meta}</head>`);
+}
+
+async function sendSeoHtml(res, fileName, statusCode = 200) {
+  const html = await fs.readFile(path.join(frontendPath, fileName), "utf8");
+  res.status(statusCode).type("html").send(injectVerificationMeta(html));
+}
 
 app.set("trust proxy", 1);
 
@@ -93,11 +129,25 @@ app.use("/api/carts", cartRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/uploads", uploadRoutes);
 
-app.use(express.static(frontendPath));
-
-app.get("/", (req, res) => {
-  res.sendFile(path.join(frontendPath, "index.html"));
+app.use((req, res, next) => {
+  if (req.path.startsWith("/admin/")
+    || req.path.startsWith("/sell/")
+    || req.path === "/cart.html"
+    || req.path.includes("payment-")) {
+    res.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  next();
 });
+
+app.get([...publicHtmlPages.keys()], async (req, res, next) => {
+  try {
+    await sendSeoHtml(res, publicHtmlPages.get(req.path));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.use(express.static(frontendPath));
 
 app.get(["/admin", "/admin/", "/sell", "/sell/"], (req, res) => {
   const target = req.path.startsWith("/admin") ? "/admin/login.html" : "/sell/login.html";
@@ -105,14 +155,12 @@ app.get(["/admin", "/admin/", "/sell", "/sell/"], (req, res) => {
 });
 
 app.get(["/admin/*", "/sell/*"], (req, res) => {
-  res.status(404).sendFile(path.join(frontendPath, "404.html"), (error) => {
-    if (error) res.status(404).send("Page not found");
-  });
+  sendSeoHtml(res, "404.html", 404).catch(() => res.status(404).send("Page not found"));
 });
 
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api")) return next();
-  return res.sendFile(path.join(frontendPath, "index.html"));
+  return sendSeoHtml(res, "404.html", 404).catch(() => res.status(404).send("Page not found"));
 });
 
 app.use("/api", notFound);
@@ -136,6 +184,8 @@ async function start() {
     console.log(`Server running on port ${PORT}`);
     console.log(`Server running at http://localhost:${PORT}`);
     console.log(`API base URL: ${API_BASE_URL}`);
+    console.log(`Public site URL: ${PUBLIC_SITE_URL}`);
+    console.log(`Google site verification configured: ${process.env.GOOGLE_SITE_VERIFICATION ? "yes" : "no"}`);
     console.log(`Google seller auth configured: ${googleAuthConfigured() ? "yes" : "no"}`);
     console.log(`Google callback URL: ${process.env.GOOGLE_CALLBACK_URL || "(missing)"}`);
     console.log(`Chapa secret configured: ${chapaConfig.secretConfigured ? "yes" : "no"}`);

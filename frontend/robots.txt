@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin/
+Disallow: /sell/
+Disallow: /api/
+Disallow: /cart.html
+
+Sitemap: https://hubeshahub.onrender.com/sitemap.xml

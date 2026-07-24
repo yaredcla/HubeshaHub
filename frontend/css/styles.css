@@ -912,6 +912,13 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   margin: 12px 0 8px;
   font-size: clamp(1.45rem, 3vw, 2.35rem);
 }
+.not-found-page {
+  max-width: 760px;
+  padding: clamp(42px, 8vw, 86px) 0;
+}
+.not-found-page .actions {
+  margin-top: 24px;
+}
 .btn.disabled {
   opacity: 0.65;
   pointer-events: none;
