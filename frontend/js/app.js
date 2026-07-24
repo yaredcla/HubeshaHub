@@ -819,35 +819,50 @@ async function initProducts() {
       updateSearchUrl({ q: search, page, category: selectedCategory });
       let result;
       let mode = "keyword";
+      let productItems = [];
+      let marketplaceItems = [];
       if (useAi) {
+        const keywordResult = await keywordSearch({ page, search, selectedCategory });
+        productItems = normalizeSearchItems(keywordResult);
+        let keywordPagination = normalizeSearchPagination(keywordResult, page, 12);
         try {
-          result = await aiSearch({ page, search, selectedCategory });
-          mode = "ai";
+          const aiResult = await aiSearch({ page, search, selectedCategory });
+          marketplaceItems = normalizeSearchItems(aiResult);
+          const aiPagination = normalizeSearchPagination(aiResult, page, 24);
+          result = {
+            page,
+            limit: keywordPagination.limit,
+            total: keywordPagination.total + aiPagination.total,
+            totalPages: Math.max(keywordPagination.totalPages || 1, aiPagination.totalPages || 1),
+            fallback: aiResult.fallback,
+            mode: aiResult.mode
+          };
+          mode = "combined";
         } catch (error) {
           if (!error?.friendlyFallback) console.warn("AI product search failed; falling back to keyword search", { status: error?.status || "request_failed" });
           setAiNotice(notice, "AI search is temporarily unavailable. Showing standard search results.", "warning");
-          result = await keywordSearch({ page, search, selectedCategory });
+          result = keywordResult;
           mode = "keyword-fallback";
         }
       } else {
         result = await keywordSearch({ page, search, selectedCategory });
+        productItems = normalizeSearchItems(result);
       }
       if (requestId !== latestProductsSearchRequest) return;
-      const items = normalizeSearchItems(result);
+      if (!useAi) productItems = normalizeSearchItems(result);
+      const items = [...productItems, ...marketplaceItems];
       const pagination = normalizeSearchPagination(result, page, mode === "ai" ? 24 : 12);
       list.innerHTML = items.length
-        ? items.map((item) => mode === "ai" ? marketplaceCard(item) : productCard(item)).join("")
+        ? `${productItems.map(productCard).join("")}${marketplaceItems.map(marketplaceCard).join("")}`
         : `<p class="muted">No products found.</p>`;
-      if (mode === "ai") setAiNotice(notice, result.fallback ? "Showing regular marketplace search results." : "AI search understood your request.");
+      if (mode === "combined") setAiNotice(notice, result.fallback ? "Showing product and regular marketplace search results." : "AI search added matching marketplace results.");
       document.querySelector("[data-pagination]").innerHTML = `
         <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
         <span class="muted">Page ${pagination.page || page} of ${pagination.totalPages || 1}</span>
         <button class="btn secondary" ${page >= (pagination.totalPages || 1) ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
-      if (mode === "ai") bindMarketplaceCards(items);
-      else {
-        bindAddButtons(items);
-        bindProductImagePreviews(items);
-      }
+      bindAddButtons(productItems);
+      bindProductImagePreviews(productItems);
+      bindMarketplaceCards(marketplaceItems);
       document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
     } catch (error) {
       list.innerHTML = `<p class="muted">Products could not be loaded.</p>`;

@@ -48,6 +48,19 @@ function isStaleResponse(requestId, latestRequestId) {
   return requestId !== latestRequestId;
 }
 
+function combineProductAndAiResults(keywordPayload, aiPayload, page = 1) {
+  const productItems = normalizeSearchItems(keywordPayload);
+  const marketplaceItems = normalizeSearchItems(aiPayload);
+  const productPagination = normalizeSearchPagination(keywordPayload, page, 12);
+  const aiPagination = normalizeSearchPagination(aiPayload, page, 24);
+  return {
+    productItems,
+    marketplaceItems,
+    totalPages: Math.max(productPagination.totalPages || 1, aiPagination.totalPages || 1),
+    total: productPagination.total + aiPagination.total
+  };
+}
+
 function triggerKeys(events, render) {
   for (const event of events) {
     if (event.type === "click") render(1);
@@ -76,6 +89,17 @@ test("successful AI results normalize from items through renderer input", () => 
   const result = normalizeAiSearchResult({ items: [{ id: "l1", title: "Samsung phone" }], page: 1, totalPages: 1, mode: "ai-hybrid" });
   assert.equal(result.items[0].title, "Samsung phone");
   assert.equal(result.mode, "ai-hybrid");
+});
+
+test("products search keeps standard products while adding AI marketplace results", () => {
+  const combined = combineProductAndAiResults(
+    { items: [{ id: "p1", name: "Perfume" }], total: 1, totalPages: 1 },
+    { items: [{ id: "l1", title: "Seller perfume" }], total: 1, totalPages: 1 },
+    1
+  );
+  assert.equal(combined.productItems.length, 1);
+  assert.equal(combined.marketplaceItems.length, 1);
+  assert.equal(combined.total, 2);
 });
 
 test("interpreted response with results array normalizes safely", () => {
