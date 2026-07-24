@@ -352,6 +352,14 @@ function tutorialVideoSettings() {
     .sort((a, b) => a.order - b.order);
 }
 
+function tutorialWatchUrl(video) {
+  return video.youtubeUrl || (video.youtubeId ? `https://www.youtube.com/watch?v=${video.youtubeId}` : "");
+}
+
+function tutorialThumbnailUrl(video) {
+  return video.youtubeId ? `https://i.ytimg.com/vi/${video.youtubeId}/hqdefault.jpg` : "";
+}
+
 function renderTutorialVideos() {
   const section = document.querySelector("[data-tutorial-videos-section]");
   if (!section) return;
@@ -361,30 +369,34 @@ function renderTutorialVideos() {
   document.querySelector("[data-tutorial-videos-heading]").textContent = heading;
   document.querySelector("[data-tutorial-videos-description]").textContent = description;
   const grid = document.querySelector("[data-tutorial-video-grid]");
-  const videos = tutorialVideoSettings();
+  const videos = tutorialVideoSettings().filter((video) => video.youtubeId);
+  if (!grid) return;
+  if (!videos.length) {
+    grid.innerHTML = `<div class="empty-state tutorial-empty-state">Tutorials are being prepared. Please check back soon.</div>`;
+    renderTutorialSupportCard();
+    return;
+  }
   grid.innerHTML = videos.map((video) => {
-    const watchUrl = video.youtubeUrl || (video.youtubeId ? `https://www.youtube.com/watch?v=${video.youtubeId}` : "");
-    const embedUrl = video.youtubeId ? `https://www.youtube-nocookie.com/embed/${video.youtubeId}` : "";
+    const watchUrl = tutorialWatchUrl(video);
+    const thumbnailUrl = tutorialThumbnailUrl(video);
     if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
-      console.info("Tutorial video embed", {
+      console.info("Tutorial video card", {
         key: video.key,
         configuredUrl: video.youtubeUrl,
         configuredId: video.configuredId,
-        extractedVideoId: video.youtubeId,
-        embedUrl
+        extractedVideoId: video.youtubeId
       });
     }
     return `
       <article class="tutorial-video-card">
-        <div class="tutorial-video-frame">
-          ${embedUrl
-            ? `<iframe src="${escapeHtml(embedUrl)}" title="${escapeHtml(`${video.title} tutorial video`)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
-            : `<div class="tutorial-placeholder">Tutorial video coming soon</div>`}
-        </div>
+        <a class="tutorial-video-frame" href="${escapeHtml(watchUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Watch ${escapeHtml(video.title)} tutorial">
+          <img src="${escapeHtml(thumbnailUrl)}" alt="${escapeHtml(video.title)} tutorial thumbnail" loading="lazy">
+          <span>Watch Tutorial</span>
+        </a>
         <div class="tutorial-video-body">
           <h3>${escapeHtml(video.title)}</h3>
           <p class="muted">${escapeHtml(video.description)}</p>
-          ${embedUrl ? `<a class="tutorial-watch-link" href="${escapeHtml(watchUrl)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` : ""}
+          <a class="tutorial-watch-link" href="${escapeHtml(watchUrl)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
         </div>
       </article>`;
   }).join("");
@@ -462,6 +474,7 @@ function setupNav(active) {
       <a href="categories.html" class="${active === "categories" ? "active" : ""}">Categories</a>
       <a href="cart.html" class="${active === "cart" ? "active" : ""}">Cart (<span data-cart-count>0</span>)</a>
       <a href="contact.html" class="${active === "contact" ? "active" : ""}">Contact</a>
+      <a href="learn.html" class="${active === "learn" ? "active" : ""}">Learn</a>
       <button class="btn secondary sell-nav-button" data-sell-button type="button">Sell</button>
     </div>`;
   nav.querySelector("[data-menu]")?.addEventListener("click", () => {
@@ -1275,8 +1288,15 @@ async function initContact() {
   document.querySelector("[data-about-description]").textContent = s.about_description || "";
 }
 
+async function initLearn() {
+  setupNav("learn");
+  await loadSite();
+  renderTutorialVideos();
+  renderFooter();
+}
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeImagePreview();
 });
 
-window.Storefront = { initHome, initProducts, initMarketplace, initMarketplaceDetail, initCategories, initProductDetail, initCart, initContact };
+window.Storefront = { initHome, initProducts, initMarketplace, initMarketplaceDetail, initCategories, initProductDetail, initCart, initContact, initLearn };
