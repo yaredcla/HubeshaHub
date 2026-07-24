@@ -27,7 +27,7 @@ test("homepage has brand-focused title, description, canonical, and one H1", () 
   assert.ok(tagContent(html, "description").length > 40);
   assert.equal(canonical(html), "https://hubeshahub.onrender.com/");
   assert.equal((html.match(/<h1\b/g) || []).length, 1);
-  assert.match(html, /Habesha Hub connects buyers and sellers in Ethiopia/);
+  assert.match(html, /Find what you need on Habesha Hub/);
 });
 
 test("homepage JSON-LD parses and contains organization and website alternate names", () => {

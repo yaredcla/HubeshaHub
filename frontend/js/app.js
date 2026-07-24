@@ -677,9 +677,20 @@ function homeCategoryCard(category) {
   return `
     <article class="home-category-card">
       <a href="products.html?category=${escapeHtml(category.slug)}">
-        <span class="home-category-icon">${image ? `<img src="${escapeHtml(image)}" alt="">` : escapeHtml((category.name || "?").slice(0, 1))}</span>
+        <span class="home-category-icon">${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(category.name)} category" loading="lazy" decoding="async">` : escapeHtml((category.name || "?").slice(0, 1))}</span>
         <strong>${escapeHtml(category.name)}</strong>
-        <small>${Number(category.product_count || category.listing_count || 0)} items</small>
+        <small>${Number(category.product_count || category.listing_count || 0).toLocaleString()} items</small>
+      </a>
+    </article>`;
+}
+
+function viewAllCategoriesCard() {
+  return `
+    <article class="home-category-card home-category-card-all">
+      <a href="categories.html">
+        <span class="home-category-icon">+</span>
+        <strong>View All Categories</strong>
+        <small>Explore every department</small>
       </a>
     </article>`;
 }
@@ -721,12 +732,11 @@ async function initHome() {
     heroImage.src = s.hero_background_image || "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1200&q=80";
     heroImage.onerror = () => { heroImage.hidden = true; };
   }
-  document.querySelector("[data-hero-title]").textContent = s.hero_title || "Habesha Hub connects buyers and sellers in Ethiopia.";
-  document.querySelector("[data-hero-subtitle]").textContent = s.hero_subtitle || "Browse products, discover trusted marketplace listings, and sell online through one simple Ethiopian marketplace.";
+  document.querySelector("[data-hero-title]").textContent = "Find what you need on Habesha Hub.";
+  document.querySelector("[data-hero-subtitle]").textContent = "Browse products and trusted seller listings across Ethiopia.";
   const heroButton = document.querySelector("[data-hero-button]");
-  heroButton.textContent = s.hero_button_text || "Shop Products";
-  heroButton.href = s.hero_button_link || "products.html";
-  document.querySelector("[data-promo]").textContent = s.promotional_banner || "";
+  heroButton.textContent = "Browse Products";
+  heroButton.href = "products.html";
   document.querySelector("[data-home-search]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const query = new FormData(event.currentTarget).get("q");
@@ -739,9 +749,9 @@ async function initHome() {
     api.get("/api/categories"),
     api.get("/api/products?featured=true&limit=8")
   ]);
-  const featuredCategories = categories.filter((c) => c.is_featured).slice(0, 8);
-  const categoryRows = featuredCategories.length ? featuredCategories : categories.slice(0, 8);
-  document.querySelector("[data-featured-categories]").innerHTML = categoryRows.map(homeCategoryCard).join("");
+  const allCategories = Array.isArray(categories) ? categories : [];
+  const visibleCategories = allCategories.slice(0, 11);
+  document.querySelector("[data-featured-categories]").innerHTML = `${visibleCategories.map(homeCategoryCard).join("")}${allCategories.length > visibleCategories.length ? viewAllCategoriesCard() : ""}` || `<p class="muted">Categories are coming soon.</p>`;
   const featuredItems = Array.isArray(featured.items) ? featured.items : [];
   document.querySelector("[data-featured-products]").innerHTML = featuredItems.slice(0, 8).map(productCard).join("") || `<p class="muted">Featured products are coming soon.</p>`;
   bindAddButtons(featuredItems);

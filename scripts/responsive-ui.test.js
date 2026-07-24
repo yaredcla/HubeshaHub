@@ -47,10 +47,24 @@ test("homepage has one hero and mobile hero image is in normal flow", () => {
   const html = read("frontend/index.html");
   const css = read("frontend/css/styles.css");
   assert.equal((html.match(/class="home-hero"/g) || []).length, 1);
+  assert.doesNotMatch(html, /Trusted online marketplace for Ethiopia/);
+  assert.doesNotMatch(html, /data-promo/);
   assert.match(css, /\.home-hero-grid\s*\{[\s\S]*display: grid/);
   assert.match(css, /\.home-hero-media img\s*\{[\s\S]*position: relative/);
   assert.match(css, /@media \(max-width: 899px\)[\s\S]*\.home-hero-grid\s*\{[\s\S]*grid-template-columns: 1fr/);
   assert.doesNotMatch(css, /@media \(max-width: 899px\)[\s\S]*\.home-hero-media img\s*\{[\s\S]*position: absolute/);
+});
+
+test("homepage browse categories section is dynamic and responsive", () => {
+  const html = read("frontend/index.html");
+  const js = read("frontend/js/app.js");
+  const css = read("frontend/css/styles.css");
+  assert.match(html, /Browse Categories/);
+  assert.match(html, /data-featured-categories/);
+  assert.match(js, /api\.get\("\/api\/categories"\)/);
+  assert.match(js, /viewAllCategoriesCard/);
+  assert.match(css, /\.home-category-grid\s*\{[\s\S]*repeat\(auto-fit, minmax\(150px, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.grid\.categories\s*\{[\s\S]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
 });
 
 test("announcement strip uses shared Ethiopian brand treatment", () => {
