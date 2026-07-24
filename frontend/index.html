@@ -53,38 +53,38 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body data-storefront-page="initHome" class="home-page">
-  <div class="topbar"><div class="container"><span data-announcement></span><span>Ethio: <b data-ethio></b> | Safaricom: <b data-safaricom></b></span></div></div>
-  <header class="site-header"><nav class="container nav" data-nav></nav></header>
+  <div class="public-header">
+    <div class="topbar"><div class="container"><span data-announcement></span><span data-support-phones></span></div></div>
+    <header class="site-header"><nav class="container nav" data-nav></nav></header>
+  </div>
   <main>
-    <section class="home-hero">
-      <div class="container home-hero-grid">
-        <div class="home-hero-copy">
-          <h1 data-hero-title>Find what you need on Habesha Hub.</h1>
-          <p data-hero-subtitle>Browse products and trusted seller listings across Ethiopia.</p>
-          <form class="home-search" data-home-search>
-            <input class="field" name="q" placeholder="Search phones, shoes, beauty, home goods">
-            <button class="btn" type="submit">Search</button>
-          </form>
-          <div class="home-hero-actions">
-            <a class="btn" data-hero-button href="products.html">Browse Products</a>
-            <a class="btn secondary" href="marketplace.html">Marketplace</a>
-          </div>
-        </div>
-        <div class="home-hero-media">
-          <img data-hero-image alt="Habesha Hub marketplace products" loading="eager" decoding="async" width="1200" height="1500">
-        </div>
+    <section class="home-intro" data-home-heading-wrap>
+      <div class="container">
+        <h1 data-home-heading>Habesha Hub Marketplace</h1>
+        <p data-home-supporting>Browse products and marketplace listings from sellers across Ethiopia.</p>
+        <form class="home-search" data-home-search>
+          <label class="sr-only" for="home-search-input">Search Habesha Hub products</label>
+          <input id="home-search-input" class="field" name="q" placeholder="Search phones, shoes, beauty, home goods">
+          <button class="btn" type="submit" data-home-search-button>Search</button>
+        </form>
       </div>
     </section>
-    <section class="section home-section">
+    <section class="section home-section" data-home-seller-section>
       <div class="container">
-        <div class="section-head"><div><span class="home-section-label">Browse Categories</span><h2 class="section-title">Start with what you want to shop.</h2></div></div>
+        <div class="section-head"><div><span class="home-section-label">Browse Categories</span><h2 class="section-title" data-home-categories-heading>Shop by category</h2></div></div>
         <div class="grid categories home-category-grid" data-featured-categories></div>
       </div>
     </section>
     <section class="section home-section">
       <div class="container">
-        <div class="section-head"><div><span class="home-section-label">Featured Products</span><h2 class="section-title">Fresh picks for you</h2></div><a class="btn ghost" href="products.html">Shop Products</a></div>
+        <div class="section-head"><div><span class="home-section-label">Products</span><h2 class="section-title" data-home-products-heading>Fresh picks for you</h2></div><a class="btn ghost" href="products.html">Shop Products</a></div>
         <div class="grid products" data-featured-products></div>
+      </div>
+    </section>
+    <section class="section home-section" data-home-marketplace-section>
+      <div class="container">
+        <div class="section-head"><div><span class="home-section-label">Marketplace</span><h2 class="section-title" data-home-marketplace-heading>Latest seller listings</h2></div><a class="btn ghost" href="marketplace.html">Browse Marketplace</a></div>
+        <div class="grid products marketplace-grid" data-home-marketplace-listings></div>
       </div>
     </section>
     <section class="section home-section">
@@ -101,15 +101,11 @@
     </section>
     <section class="section home-section">
       <div class="container">
-        <div class="section-head compact"><div><span class="home-section-label">Why Habesha Hub</span><h2 class="section-title">Simple, trusted, supported.</h2></div></div>
-        <div class="home-trust-grid">
-          <article><span>01</span><h3>Trusted Sellers</h3><p>Browse curated products and marketplace listings from approved sellers.</p></article>
-          <article><span>02</span><h3>Secure Shopping</h3><p>Submit your cart and confirm details with clear order references.</p></article>
-          <article><span>03</span><h3>Fast Support</h3><p>Contact support through phone and social channels whenever you need help.</p></article>
-        </div>
+        <div class="section-head compact"><div><span class="home-section-label">Why Habesha Hub</span><h2 class="section-title" data-home-trust-heading>Simple, trusted, supported.</h2><p class="muted" data-home-trust-subtitle></p></div></div>
+        <div class="home-trust-grid" data-home-trust-items></div>
       </div>
     </section>
-    <section class="section home-section home-learn-cta">
+    <section class="section home-section home-learn-cta" data-home-learn-section>
       <div class="container">
         <div class="home-learn-card">
           <div>

@@ -121,6 +121,18 @@ const Admin = (() => {
       .replaceAll("'", "&#39;");
   }
 
+  function dateValue(value) {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+
+  function postedDateHtml(row = {}, preferred = "created_at", label = "Posted") {
+    const value = row.posted_at || (preferred === "published_at" ? row.published_at : row.created_at) || row.published_at || row.created_at || "";
+    const date = dateValue(value);
+    if (!date) return `<span class="muted">Not posted yet</span>`;
+    return `<time datetime="${date.toISOString()}" title="${date.toLocaleString()}">${label} ${date.toLocaleDateString()}</time>`;
+  }
+
   function orderItemImage(item) {
     const title = item.listing_title || item.listing_title_snapshot || "Marketplace item";
     return item.listing_image_url
@@ -859,7 +871,7 @@ const Admin = (() => {
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Product</button><button class="btn secondary" data-clear type="button">Clear</button></div>
         </form>
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Price</th><th>Category</th><th>Visible</th><th></th></tr></thead><tbody data-products></tbody></table></div>`;
+      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Price</th><th>Category</th><th>Posted</th><th>Visible</th><th></th></tr></thead><tbody data-products></tbody></table></div>`;
     renderProductRows(products);
     bindProductForm(products);
   }
@@ -868,7 +880,7 @@ const Admin = (() => {
     document.querySelector("[data-products]").innerHTML = rows.map((row) => `
       <tr>
         <td><img class="thumb" src="${row.images?.[0]?.url || ""}" alt=""></td>
-        <td>${row.name}<br><span class="muted">${row.variants?.length || 0} variants</span></td><td>${Number(row.price).toLocaleString()} ETB</td><td>${row.category_name || ""}</td><td>${row.is_visible ? "Yes" : "No"}</td>
+        <td>${row.name}<br><span class="muted">${row.variants?.length || 0} variants</span></td><td>${Number(row.price).toLocaleString()} ETB</td><td>${row.category_name || ""}</td><td>${postedDateHtml(row, "created_at")}</td><td>${row.is_visible ? "Yes" : "No"}</td>
         <td class="actions"><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
       </tr>`).join("");
   }
@@ -1038,11 +1050,23 @@ const Admin = (() => {
     ]);
     const fields = [
       "website_name", "logo_url", "favicon_url", "mobile_app_logo_url", "mobile_splash_screen_url", "mobile_notification_icon_url", "browser_title", "meta_description", "seo_keywords",
-      "hero_title", "hero_subtitle", "hero_button_text", "hero_button_link", "hero_background_image",
-      "promotional_banner", "announcement_banner", "about_title", "about_description", "about_images",
+      "announcement_banner", "about_title", "about_description", "about_images",
       "ethio_telecom", "safaricom", "email", "physical_address", "google_maps_link",
       "telegram_url", "whatsapp_url", "instagram_url", "tiktok_url",
       "footer_text", "copyright", "quick_links"
+    ];
+    const homepageFields = [
+      "home_heading_visible", "home_heading", "home_supporting_sentence",
+      "home_search_placeholder", "home_search_button_label",
+      "home_categories_visible", "home_categories_heading", "home_category_limit", "home_show_category_counts",
+      "home_products_visible", "home_products_heading", "home_products_limit",
+      "home_marketplace_visible", "home_marketplace_heading", "home_marketplace_limit",
+      "show_public_posted_dates",
+      "home_trust_visible", "home_trust_heading", "home_trust_subtitle",
+      "home_trust_1_number", "home_trust_1_title", "home_trust_1_description", "home_trust_1_visible", "home_trust_1_order",
+      "home_trust_2_number", "home_trust_2_title", "home_trust_2_description", "home_trust_2_visible", "home_trust_2_order",
+      "home_trust_3_number", "home_trust_3_title", "home_trust_3_description", "home_trust_3_visible", "home_trust_3_order",
+      "support_header_visible", "support_header_message"
     ];
     const tutorialVideoGroups = [
       ["how_to_order", "How to Order"],
@@ -1067,13 +1091,17 @@ const Admin = (() => {
         <h2>Website Settings</h2>
         <form data-settings>
           <div class="grid">${fields.map(settingInput).join("")}</div>
+          <div class="panel" style="margin-top:14px">
+            <h2>Homepage</h2>
+            <p class="muted">Hero and promotional banner controls are deprecated. The homepage now starts with compact search, categories, products, and marketplace listings.</p>
+            <div class="grid" style="margin-top:14px">${homepageFields.map(settingInput).join("")}</div>
+          </div>
           <div class="grid" style="margin-top:14px">
             <label>Upload Logo <input class="field" data-upload-target="logo_url" type="file" accept="image/*"></label>
             <label>Upload Favicon <input class="field" data-upload-target="favicon_url" type="file" accept="image/*"></label>
             <label>Upload Mobile App Logo <input class="field" data-upload-target="mobile_app_logo_url" type="file" accept="image/*"></label>
             <label>Upload Splash Screen <input class="field" data-upload-target="mobile_splash_screen_url" type="file" accept="image/*"></label>
             <label>Upload Notification Icon <input class="field" data-upload-target="mobile_notification_icon_url" type="file" accept="image/png"></label>
-            <label>Upload Hero Background <input class="field" data-upload-target="hero_background_image" type="file" accept="image/*"></label>
           </div>
           <div class="panel" style="margin-top:14px">
             <h2>Homepage Tutorial Videos</h2>
@@ -1124,7 +1152,7 @@ const Admin = (() => {
           <table><thead><tr><th>Label</th><th>Number</th><th>Type</th><th>Visible</th><th></th></tr></thead><tbody data-phone-rows></tbody></table>
         </div>
       </div>`;
-    [...fields, ...tutorialVideoFields].forEach((field) => {
+    [...fields, ...homepageFields, ...tutorialVideoFields].forEach((field) => {
       const element = document.querySelector(`[name="${field}"]`);
       if (element && element.tagName !== "TEXTAREA") element.value = s[field] || "";
     });
@@ -1314,7 +1342,7 @@ const Admin = (() => {
       const search = encodeURIComponent(document.querySelector("[data-search]").value);
       const status = encodeURIComponent(document.querySelector("[data-status]").value);
       const rows = await request(`/api/admin/marketplace/listings?search=${search}&status=${status}`);
-      tbody.innerHTML = rows.map((row) => `<tr><td>${marketplaceListingThumb(row)}</td><td><strong>${esc(row.title)}</strong><br><span class="muted">${esc(row.category_name || "")}</span></td><td>${esc(row.seller_name)}<br><span class="muted">${esc(row.seller_email || "")}</span></td><td><span class="status-pill ${listingStatusClass(row)}">${esc(listingStatusLabel(row))}</span></td><td>${Number(row.price_etb).toLocaleString()} ETB</td><td>${new Date(row.created_at).toLocaleString()}</td><td><button class="btn secondary" data-view-listing="${esc(row.id)}">View</button></td></tr>`).join("") || `<tr><td colspan="7">No listings found.</td></tr>`;
+      tbody.innerHTML = rows.map((row) => `<tr><td>${marketplaceListingThumb(row)}</td><td><strong>${esc(row.title)}</strong><br><span class="muted">${esc(row.category_name || "")}</span></td><td>${esc(row.seller_name)}<br><span class="muted">${esc(row.seller_email || "")}</span></td><td><span class="status-pill ${listingStatusClass(row)}">${esc(listingStatusLabel(row))}</span></td><td>${Number(row.price_etb).toLocaleString()} ETB</td><td>${postedDateHtml(row, "published_at")}</td><td><button class="btn secondary" data-view-listing="${esc(row.id)}">View</button></td></tr>`).join("") || `<tr><td colspan="7">No listings found.</td></tr>`;
       document.querySelectorAll("[data-view-listing]").forEach((button) => button.onclick = () => viewListing(button.dataset.viewListing));
     }
     async function viewListing(id) {
@@ -1325,7 +1353,7 @@ const Admin = (() => {
         admin?.role === "super_admin" ? request("/api/admin/categories") : Promise.resolve([])
       ]);
       const marketplaceCategories = categories.filter((category) => category.is_active && category.allow_seller_listings);
-      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listingStatusLabel(listing)}</p><p><strong>Payment:</strong> ${listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid"}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Awaiting Payment</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
+      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listingStatusLabel(listing)}</p><p><strong>Payment:</strong> ${listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid"}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Posted:</strong> ${postedDateHtml(listing, "published_at")}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Awaiting Payment</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
       ${admin?.role === "super_admin" ? `<form class="panel" data-admin-listing-edit><h3>Edit Listing</h3><div class="grid"><label>Title<input class="field" name="title" required value="${listing.title || ""}"></label><label>Category<select class="field" name="category_id" required>${marketplaceCategories.map((category) => `<option value="${category.id}" ${category.id === listing.category_id ? "selected" : ""}>${category.name}</option>`).join("")}</select></label><label>Condition<select class="field" name="condition"><option value="new">New</option><option value="used">Used</option><option value="refurbished">Refurbished</option></select></label><label>Brand<input class="field" name="brand" value="${listing.brand || ""}"></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" required value="${listing.price_etb || ""}"></label><label>Stock<input class="field" name="stock_quantity" type="number" required value="${listing.stock_quantity ?? 0}"></label><label>Location<input class="field" name="location" required value="${listing.location || ""}"></label></div><label>Description<textarea class="field" name="description" required>${listing.description || ""}</textarea></label><button class="btn" type="submit">Save Listing</button></form>
       <div class="panel"><h3>Upload Listing Images</h3><input class="field" data-admin-listing-images type="file" accept="image/*" multiple><button class="btn secondary" data-admin-upload-listing-images type="button">Upload Images</button></div>` : ""}`;
       document.querySelector("[data-admin-listing-edit]")?.addEventListener("submit", async (event) => {

@@ -1,7 +1,7 @@
 const { query } = require("../../config/db");
 
 const publicListingSelect = `
-  SELECT l.*, c.name AS category_name, c.slug AS category_slug,
+  SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name, c.slug AS category_slug,
     parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
     COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
     'marketplace' AS source,
@@ -116,7 +116,7 @@ async function listAdminListings(filters = {}) {
   const status = String(filters.status || "").trim();
   const search = `%${String(filters.search || "").trim()}%`;
   const { rows } = await query(`
-    SELECT l.*, c.name AS category_name,
+    SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name,
       s.email AS seller_email,
       COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
       (SELECT image_url FROM marketplace_listing_images image WHERE image.listing_id = l.id ORDER BY sort_order, created_at LIMIT 1) AS main_image_url
@@ -143,7 +143,7 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
   `;
   const [items, count] = await Promise.all([
     query(
-      `SELECT l.*, c.name AS category_name, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
+      `SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
         (SELECT image_url FROM marketplace_listing_images image WHERE image.listing_id = l.id ORDER BY sort_order, created_at LIMIT 1) AS main_image_url
        FROM marketplace_listings l
        JOIN categories c ON c.id = l.category_id
@@ -167,7 +167,7 @@ async function listSellerListings({ sellerId, search = "", status = "", page, li
 
 async function getSellerListing(sellerId, listingId) {
   const { rows } = await query(
-    `SELECT l.*, c.name AS category_name, parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
+    `SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name, parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
       COALESCE((SELECT json_agg(json_build_object('id', value.id, 'category_attribute_id', attr.id, 'name', attr.name, 'key', attr.key, 'input_type', attr.input_type, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)

@@ -77,6 +77,45 @@ const tutorialVideos = [
 let aiProductSearchStatusPromise = null;
 let latestProductsSearchRequest = 0;
 
+function truthySetting(value, fallback = true) {
+  if (value === undefined || value === null || value === "") return fallback;
+  return String(value).toLowerCase() === "true";
+}
+
+function settingNumber(value, fallback, min = 1, max = 48) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.round(parsed), min), max);
+}
+
+function dateValue(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
+function postedAt(item = {}, preferred = "created_at") {
+  return item.posted_at || (preferred === "published_at" ? item.published_at : item.created_at) || item.published_at || item.created_at || "";
+}
+
+function formatPostedDate(value, { relative = true } = {}) {
+  const date = dateValue(value);
+  if (!date) return "";
+  if (relative) {
+    const diffDays = Math.floor((Date.now() - date.getTime()) / 86400000);
+    if (diffDays <= 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 30) return `${diffDays} days ago`;
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function postedDateHtml(item = {}, preferred = "created_at", label = "Posted") {
+  const value = postedAt(item, preferred);
+  const date = dateValue(value);
+  if (!date) return "";
+  return `<time class="posted-date" datetime="${date.toISOString()}" title="${date.toLocaleString()}">${label} ${formatPostedDate(value)}</time>`;
+}
+
 function escapeHtml(value = "") {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -272,12 +311,26 @@ async function loadSite() {
     }
   });
   document.querySelectorAll("[data-announcement]").forEach((node) => {
-    node.textContent = s.announcement_banner || "";
-    node.hidden = !s.announcement_banner;
+    const message = s.support_header_message || s.announcement_banner || "";
+    node.textContent = message;
+    node.hidden = !truthySetting(s.support_header_visible, true) || !message;
   });
   const phones = getPhoneNumbers();
   document.querySelectorAll("[data-ethio]").forEach((node) => { node.textContent = phones.find((phone) => phone.type === "ethio")?.phone_number || s.ethio_telecom || ""; });
   document.querySelectorAll("[data-safaricom]").forEach((node) => { node.textContent = phones.find((phone) => phone.type === "safaricom")?.phone_number || s.safaricom || ""; });
+  document.querySelectorAll(".topbar").forEach((node) => {
+    node.hidden = !truthySetting(s.support_header_visible, true);
+  });
+  document.querySelectorAll("[data-support-phones]").forEach((node) => {
+    const ethio = phones.find((phone) => phone.type === "ethio")?.phone_number || s.ethio_telecom || "";
+    const safaricom = phones.find((phone) => phone.type === "safaricom")?.phone_number || s.safaricom || "";
+    const links = [
+      ethio ? `<a href="tel:${escapeHtml(ethio)}" aria-label="Call Ethio Telecom support">Ethio: ${escapeHtml(ethio)}</a>` : "",
+      safaricom ? `<a href="tel:${escapeHtml(safaricom)}" aria-label="Call Safaricom support">Safaricom: ${escapeHtml(safaricom)}</a>` : ""
+    ].filter(Boolean).join(" <span aria-hidden=\"true\">|</span> ");
+    node.innerHTML = links;
+    node.hidden = !truthySetting(s.support_header_visible, true) || !links;
+  });
   renderFooter();
 }
 
@@ -543,6 +596,7 @@ function productCard(product) {
   const image = images[0]?.url || "";
   const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
   const description = product.description || "";
+  const showPostedDate = truthySetting(siteState.settings?.show_public_posted_dates, true);
   return `
     <article class="card">
       ${image
@@ -555,6 +609,7 @@ function productCard(product) {
       <div class="card-body">
         <span class="pill">${product.category_name || "General"}</span>
         <h3><a href="product.html?id=${product.slug}">${product.name}</a></h3>
+        ${showPostedDate ? postedDateHtml(product, "created_at") : ""}
         <p class="muted">${description.slice(0, 92)}${description.length > 92 ? "..." : ""}</p>
         <p class="price">${money(product.price)}</p>
         ${hasVariants
@@ -653,6 +708,7 @@ function marketplaceCard(listing) {
   const hasVariants = Array.isArray(listing.variants) && listing.variants.length > 0;
   const inStock = Number(listing.stock_quantity || 0) > 0;
   const slug = listing.slug || listing.id;
+  const showPostedDate = truthySetting(siteState.settings?.show_public_posted_dates, true);
   return `
     <article class="card">
       ${image
@@ -661,6 +717,7 @@ function marketplaceCard(listing) {
       <div class="card-body">
         <span class="pill">${escapeHtml(listing.category_name || "Marketplace")}</span>
         <h3><a href="marketplace-listing.html?id=${escapeHtml(slug)}">${escapeHtml(listing.title)}</a></h3>
+        ${showPostedDate ? postedDateHtml(listing, "published_at") : ""}
         <p class="muted">Sold by ${escapeHtml(listing.seller_name || listing.business_name || "seller")}</p>
         <p class="price">${money(listing.price_etb)}</p>
         ${!inStock
@@ -674,12 +731,13 @@ function marketplaceCard(listing) {
 
 function homeCategoryCard(category) {
   const image = category.icon_url || category.image_url || "";
+  const count = Number(category.product_count || category.listing_count || 0);
+  const showCount = truthySetting(siteState.settings?.home_show_category_counts, true);
   return `
     <article class="home-category-card">
       <a href="products.html?category=${escapeHtml(category.slug)}">
-        <span class="home-category-icon">${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(category.name)} category" loading="lazy" decoding="async">` : escapeHtml((category.name || "?").slice(0, 1))}</span>
-        <strong>${escapeHtml(category.name)}</strong>
-        <small>${Number(category.product_count || category.listing_count || 0).toLocaleString()} items</small>
+        <span class="home-category-image">${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(category.name)} category" loading="lazy" decoding="async">` : `<span>${escapeHtml((category.name || "?").slice(0, 2).toUpperCase())}</span>`}</span>
+        <span class="home-category-detail"><strong>${escapeHtml(category.name)}</strong>${showCount && count > 0 ? `<small>${count.toLocaleString()} items</small>` : ""}</span>
       </a>
     </article>`;
 }
@@ -688,11 +746,48 @@ function viewAllCategoriesCard() {
   return `
     <article class="home-category-card home-category-card-all">
       <a href="categories.html">
-        <span class="home-category-icon">+</span>
-        <strong>View All Categories</strong>
-        <small>Explore every department</small>
+        <span class="home-category-image"><span>+</span></span>
+        <span class="home-category-detail"><strong>View All Categories</strong><small>Explore every department</small></span>
       </a>
     </article>`;
+}
+
+function homeTrustItems(settings = {}) {
+  const defaults = [
+    ["01", "Trusted Sellers", "Approved marketplace sellers"],
+    ["02", "Secure Shopping", "Clear cart and order references"],
+    ["03", "Fast Support", "Phone and social support"]
+  ];
+  return defaults.map(([number, title, description], index) => {
+    const key = index + 1;
+    return {
+      number: settings[`home_trust_${key}_number`] || number,
+      title: settings[`home_trust_${key}_title`] || title,
+      description: settings[`home_trust_${key}_description`] || description,
+      visible: truthySetting(settings[`home_trust_${key}_visible`], true),
+      order: settingNumber(settings[`home_trust_${key}_order`], key, 1, 9)
+    };
+  }).filter((item) => item.visible).sort((a, b) => a.order - b.order);
+}
+
+function renderHomeTrust(settings = {}) {
+  const section = document.querySelector("[data-home-trust-items]")?.closest("section");
+  if (section) section.hidden = !truthySetting(settings.home_trust_visible, true);
+  const heading = document.querySelector("[data-home-trust-heading]");
+  const subtitle = document.querySelector("[data-home-trust-subtitle]");
+  if (heading) heading.textContent = settings.home_trust_heading || "Simple, trusted, supported.";
+  if (subtitle) {
+    subtitle.textContent = settings.home_trust_subtitle || "";
+    subtitle.hidden = !subtitle.textContent;
+  }
+  const wrap = document.querySelector("[data-home-trust-items]");
+  if (!wrap) return;
+  wrap.innerHTML = homeTrustItems(settings).map((item) => `
+    <article>
+      <span>${escapeHtml(item.number)}</span>
+      <h3>${escapeHtml(item.title)}</h3>
+      <p>${escapeHtml(item.description)}</p>
+    </article>`).join("");
 }
 
 function bindMarketplaceCards(listings) {
@@ -727,16 +822,12 @@ async function initHome() {
   setupNav("home");
   await loadSite();
   const s = siteState.settings;
-  const heroImage = document.querySelector("[data-hero-image]");
-  if (heroImage) {
-    heroImage.src = s.hero_background_image || "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1200&q=80";
-    heroImage.onerror = () => { heroImage.hidden = true; };
-  }
-  document.querySelector("[data-hero-title]").textContent = "Find what you need on Habesha Hub.";
-  document.querySelector("[data-hero-subtitle]").textContent = "Browse products and trusted seller listings across Ethiopia.";
-  const heroButton = document.querySelector("[data-hero-button]");
-  heroButton.textContent = "Browse Products";
-  heroButton.href = "products.html";
+  const headingWrap = document.querySelector("[data-home-heading-wrap]");
+  if (headingWrap) headingWrap.hidden = !truthySetting(s.home_heading_visible, true);
+  document.querySelector("[data-home-heading]").textContent = s.home_heading || "Habesha Hub Marketplace";
+  document.querySelector("[data-home-supporting]").textContent = s.home_supporting_sentence || "Browse products and marketplace listings from sellers across Ethiopia.";
+  document.querySelector("[data-home-search] .field").placeholder = s.home_search_placeholder || "Search phones, shoes, beauty, home goods";
+  document.querySelector("[data-home-search-button]").textContent = s.home_search_button_label || "Search";
   document.querySelector("[data-home-search]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const query = new FormData(event.currentTarget).get("q");
@@ -745,17 +836,35 @@ async function initHome() {
     location.href = `products.html${params.toString() ? `?${params}` : ""}`;
   });
 
-  const [categories, featured] = await Promise.all([
+  document.querySelector("[data-home-categories-heading]").textContent = s.home_categories_heading || "Shop by category";
+  document.querySelector("[data-home-products-heading]").textContent = s.home_products_heading || "Fresh picks for you";
+  document.querySelector("[data-home-marketplace-heading]").textContent = s.home_marketplace_heading || "Latest seller listings";
+  document.querySelector("[data-featured-categories]")?.closest("section")?.toggleAttribute("hidden", !truthySetting(s.home_categories_visible, true));
+  document.querySelector("[data-featured-products]")?.closest("section")?.toggleAttribute("hidden", !truthySetting(s.home_products_visible, true));
+  document.querySelector("[data-home-seller-section]")?.toggleAttribute("hidden", !truthySetting(s.home_seller_cta_visible, true));
+  document.querySelector("[data-home-learn-section]")?.toggleAttribute("hidden", !truthySetting(s.home_learn_cta_visible, true));
+  renderHomeTrust(s);
+
+  const categoryLimit = settingNumber(s.home_category_limit, 11, 2, 24);
+  const productLimit = settingNumber(s.home_products_limit, 8, 1, 24);
+  const marketplaceLimit = settingNumber(s.home_marketplace_limit, 8, 1, 24);
+  const [categories, featured, marketplace] = await Promise.all([
     api.get("/api/categories"),
-    api.get("/api/products?featured=true&limit=8")
+    api.get(`/api/products?featured=true&limit=${productLimit}`),
+    truthySetting(s.home_marketplace_visible, true) ? api.get(`/api/marketplace/listings?page=1&limit=${marketplaceLimit}`) : Promise.resolve({ items: [] })
   ]);
   const allCategories = Array.isArray(categories) ? categories : [];
-  const visibleCategories = allCategories.slice(0, 11);
+  const visibleCategories = allCategories.slice(0, categoryLimit);
   document.querySelector("[data-featured-categories]").innerHTML = `${visibleCategories.map(homeCategoryCard).join("")}${allCategories.length > visibleCategories.length ? viewAllCategoriesCard() : ""}` || `<p class="muted">Categories are coming soon.</p>`;
   const featuredItems = Array.isArray(featured.items) ? featured.items : [];
-  document.querySelector("[data-featured-products]").innerHTML = featuredItems.slice(0, 8).map(productCard).join("") || `<p class="muted">Featured products are coming soon.</p>`;
+  document.querySelector("[data-featured-products]").innerHTML = featuredItems.slice(0, productLimit).map(productCard).join("") || `<p class="muted">Featured products are coming soon.</p>`;
+  const marketplaceItems = Array.isArray(marketplace.items) ? marketplace.items : [];
+  const marketplaceSection = document.querySelector("[data-home-marketplace-section]");
+  if (marketplaceSection) marketplaceSection.hidden = !truthySetting(s.home_marketplace_visible, true);
+  document.querySelector("[data-home-marketplace-listings]").innerHTML = marketplaceItems.map(marketplaceCard).join("") || `<p class="muted">Marketplace listings are coming soon.</p>`;
   bindAddButtons(featuredItems);
   bindProductImagePreviews(featuredItems);
+  bindMarketplaceCards(marketplaceItems);
 }
 
 function ensureImagePreviewModal() {
@@ -1115,6 +1224,7 @@ async function initMarketplaceDetail() {
   });
   document.querySelector("[data-title]").textContent = listing.title;
   document.querySelector("[data-category]").textContent = listing.category_name || "Marketplace";
+  document.querySelector("[data-category]").insertAdjacentHTML("afterend", postedDateHtml(listing, "published_at") || "");
   document.querySelector("[data-price]").textContent = money(listing.price_etb);
   document.querySelector("[data-description]").textContent = listing.description || "";
   document.querySelector("[data-stock]").textContent = `${Number(listing.stock_quantity || 0)} available`;
@@ -1234,6 +1344,7 @@ async function initProductDetail() {
   });
   document.querySelector("[data-title]").textContent = product.name;
   document.querySelector("[data-category]").textContent = product.category_name || "General";
+  document.querySelector("[data-category]").insertAdjacentHTML("afterend", postedDateHtml(product, "created_at") || "");
   document.querySelector("[data-price]").textContent = money(product.price);
   document.querySelector("[data-description]").textContent = product.description;
   document.querySelector("[data-stock]").textContent = product.stock_status.replaceAll("_", " ");

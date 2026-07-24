@@ -157,6 +157,18 @@ const SellerPortal = (() => {
       .replaceAll("'", "&#39;");
   }
 
+  function dateValue(value) {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+
+  function postedDateHtml(row = {}, preferred = "created_at", label = "Posted") {
+    const value = row.posted_at || (preferred === "published_at" ? row.published_at : row.created_at) || row.published_at || row.created_at || "";
+    const date = dateValue(value);
+    if (!date) return "";
+    return `<time class="posted-date" datetime="${date.toISOString()}" title="${date.toLocaleString()}">${label} ${date.toLocaleDateString()}</time>`;
+  }
+
   function setButtonLoading(button, isLoading, loadingText = "Loading...") {
     if (!button) return;
     if (isLoading) {
@@ -692,6 +704,7 @@ const SellerPortal = (() => {
             ${item.main_image_url ? `<img src="${esc(item.main_image_url)}" alt="" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px">` : `<div class="muted">No image</div>`}
             <h3>${esc(item.title)}</h3>
             <p class="muted">${esc(item.category_name || "")}</p>
+            ${postedDateHtml(item, "published_at")}
             <p><strong>${Number(item.price_etb).toLocaleString()} ETB</strong> | Stock ${item.stock_quantity}</p>
             <p><span class="status ${listingStatusClass(item)}">${esc(listingStatusLabel(item))}</span></p>
             ${listingProgress(item)}

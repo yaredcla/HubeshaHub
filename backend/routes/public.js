@@ -12,7 +12,7 @@ function rowsToSettings(rows) {
 
 async function getProductBySlugOrId(value) {
   const { rows } = await query(
-    `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+    `SELECT p.*, p.created_at AS posted_at, c.name AS category_name, c.slug AS category_slug,
        parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
        COALESCE((
          SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)
@@ -134,7 +134,7 @@ router.get("/products", async (req, res, next) => {
 
     const [items, count] = await Promise.all([
       query(
-        `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+        `SELECT p.*, p.created_at AS posted_at, c.name AS category_name, c.slug AS category_slug,
           parent.id AS parent_category_id, parent.name AS parent_category_name, parent.slug AS parent_category_slug,
           COALESCE((
             SELECT json_agg(json_build_object('id', pi.id, 'url', pi.image_url, 'alt', pi.alt_text, 'order', pi.display_order) ORDER BY pi.display_order)

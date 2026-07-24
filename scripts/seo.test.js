@@ -27,7 +27,8 @@ test("homepage has brand-focused title, description, canonical, and one H1", () 
   assert.ok(tagContent(html, "description").length > 40);
   assert.equal(canonical(html), "https://hubeshahub.onrender.com/");
   assert.equal((html.match(/<h1\b/g) || []).length, 1);
-  assert.match(html, /Find what you need on Habesha Hub/);
+  assert.match(html, /Habesha Hub Marketplace/);
+  assert.match(html, /Browse products and marketplace listings from sellers across Ethiopia/);
 });
 
 test("homepage JSON-LD parses and contains organization and website alternate names", () => {
@@ -109,8 +110,9 @@ test("private and state pages have noindex controls", () => {
 test("important images and logo link are SEO accessible", () => {
   const index = read("frontend/index.html");
   const app = read("frontend/js/app.js");
-  assert.match(index, /data-hero-image alt="Habesha Hub marketplace products"/);
-  assert.match(index, /width="1200" height="1500"/);
+  assert.match(index, /data-featured-categories/);
+  assert.match(app, /alt="\$\{escapeHtml\(category\.name\)\} category"/);
+  assert.match(app, /loading="lazy" decoding="async"/);
   assert.match(app, /aria-label="Habesha Hub homepage"/);
   assert.match(app, /alt="Habesha Hub"/);
 });
