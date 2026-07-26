@@ -15,6 +15,7 @@
     "marketplace:backfill-search-embeddings": "node backend/scripts/backfill-marketplace-search-embeddings.js",
     "marketplace:seed-categories": "node backend/scripts/seed-marketplace-categories.js",
     "marketplace:seed-category-attributes": "node backend/scripts/seed-marketplace-category-attributes.js",
+    "test:buyer-ai-search": "node scripts/buyer-ai-search-diagnostic.js",
     "test": "node --test scripts/*.test.js"
   },
   "keywords": [

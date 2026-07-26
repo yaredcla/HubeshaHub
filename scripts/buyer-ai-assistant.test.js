@@ -70,8 +70,80 @@ test("buyer AI assistant searches products, marketplace, and both sources", () =
 test("buyer AI assistant removes duplicate merged results", () => {
   const service = read("backend/marketplace/services/buyerAiAssistantService.js");
   assert.match(service, /function dedupeResults/);
-  assert.match(service, /titlePriceKey/);
+  assert.match(service, /comparableIdentity/);
   assert.match(service, /seen\.has\(sourceKey\)/);
+});
+
+test("buyer AI assistant normalizes plurals, synonyms, Amharic phone terms, and 50k price shorthand", () => {
+  assert.equal(assistant.normalizeSearchText("  Phones, under 50k ETB! "), "phones under 50k birr");
+  assert.ok(assistant.expandedTerms("smartphones").includes("phone"));
+  assert.ok(assistant.expandedTerms("sneakers").includes("footwear"));
+  assert.ok(assistant.expandedTerms("\u1235\u120d\u12ad under 30000").includes("phone"));
+  assert.equal(assistant.parsePriceExpression("phone under 50k").maxPrice, 50000);
+  assert.equal(assistant.parsePriceExpression("budget 50,000 birr").maxPrice, 50000);
+  assert.equal(assistant.parsePriceExpression("cheap phone").maxPrice, null);
+});
+
+test("buyer AI assistant local parsing keeps vague terms soft and price boundaries inclusive", () => {
+  const cheap = assistant.localInterpretQuery("cheap quality phone");
+  assert.equal(cheap.maxPrice, null);
+  assert.equal(cheap.minPrice, null);
+
+  const boundary = assistant.localInterpretQuery("Samsung mobile under 50000");
+  const candidate = { source: "store", id: "p1", title: "Samsung Phone", category_name: "Phones", description: "mobile", price_etb: 50000, attributes: [] };
+  assert.ok(assistant.scoreCandidate(candidate, boundary, "stage3_keyword") > 0);
+  assert.equal(Number(candidate.price_etb) <= Number(boundary.maxPrice), true);
+});
+
+test("buyer AI assistant source-aware dedupe keeps distinct same-title products from different sources when unsure", () => {
+  const distinct = assistant.dedupeResults([
+    { source: "store", id: "p1", title: "Samsung Phone", category_name: "Phones", price_etb: 30000 },
+    { source: "marketplace", id: "m1", title: "Samsung Phone", category_name: "Phones", price_etb: 34000 }
+  ]);
+  assert.equal(distinct.length, 2);
+
+  const duplicateRetry = assistant.dedupeResults([
+    { source: "store", id: "p1", title: "Samsung Phone", category_name: "Phones", price_etb: 30000 },
+    { source: "store", id: "p1", title: "Samsung Phone", category_name: "Phones", price_etb: 30000 }
+  ]);
+  assert.equal(duplicateRetry.length, 1);
+});
+
+test("buyer AI assistant ranks and limits only after both product sources are merged", () => {
+  const products = Array.from({ length: 6 }, (_, index) => ({ source: "store", id: `p${index}`, title: `Store Phone ${index}`, final_score: 10 + index, posted_at: "2026-07-01" }));
+  const marketplace = Array.from({ length: 6 }, (_, index) => ({ source: "marketplace", id: `m${index}`, title: `Seller Phone ${index}`, final_score: 20 + index, posted_at: "2026-07-02" }));
+  const merged = assistant.mergeRankResults({ products, marketplace, limit: 8 });
+  assert.equal(merged.length, 8);
+  assert.ok(merged.some((item) => item.source === "store"));
+  assert.ok(merged.some((item) => item.source === "marketplace"));
+});
+
+test("buyer AI assistant implements staged retrieval and safe diagnostics", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  assert.match(service, /stage1_hybrid/);
+  assert.match(service, /stage2_relaxed/);
+  assert.match(service, /stage3_keyword/);
+  assert.match(service, /stage4_category/);
+  assert.match(service, /retrieval diagnostics/);
+  assert.doesNotMatch(service, /GEMINI_API_KEY.*console|apiKey.*console|Authorization.*console/);
+});
+
+test("buyer AI assistant preserves eligibility checks for store and marketplace sources", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  assert.match(service, /p\.is_visible = TRUE/);
+  assert.match(service, /l\.status = 'published'/);
+  assert.match(service, /l\.deleted_at IS NULL/);
+  assert.match(service, /s\.seller_status = 'active'/);
+  assert.match(service, /c\.allow_seller_listings = TRUE/);
+});
+
+test("buyer AI diagnostic command is registered", () => {
+  const pkg = read("package.json");
+  const script = read("scripts/buyer-ai-search-diagnostic.js");
+  assert.match(pkg, /"test:buyer-ai-search": "node scripts\/buyer-ai-search-diagnostic\.js"/);
+  assert.match(script, /Store candidate count/);
+  assert.match(script, /Marketplace candidate count/);
+  assert.match(script, /Final results/);
 });
 
 test("buyer AI assistant supports mixed store and marketplace comparison", () => {

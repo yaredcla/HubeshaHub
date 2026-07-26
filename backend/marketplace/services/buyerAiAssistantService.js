@@ -78,6 +78,190 @@ function parsePrompts(value) {
   ];
 }
 
+const synonymGroups = [
+  ["phone", "phones", "smartphone", "smartphones", "mobile", "mobiles", "\u1235\u120d\u12ad"],
+  ["laptop", "laptops", "notebook", "notebooks", "computer", "computers"],
+  ["television", "televisions", "tv", "tvs"],
+  ["footwear", "shoe", "shoes", "sneaker", "sneakers", "boot", "boots"],
+  ["refrigerator", "fridge", "freezer"],
+  ["audio accessory", "earphone", "earphones", "earbud", "earbuds", "headset", "headsets", "headphone", "headphones"],
+  ["perfume", "perfumes", "fragrance", "fragrances"],
+  ["beauty", "cosmetic", "cosmetics", "skincare", "skin care"],
+  ["clothing", "cloth", "clothes", "dress", "dresses", "shirt", "shirts"]
+];
+
+const synonymLookup = synonymGroups.reduce((lookup, group) => {
+  const canonical = group[0];
+  for (const term of group) lookup.set(term, canonical);
+  return lookup;
+}, new Map());
+const searchStopWords = new Set(["a", "an", "and", "are", "best", "cheap", "for", "from", "good", "high", "i", "me", "need", "of", "on", "or", "quality", "show", "the", "to", "under", "want", "with"]);
+
+function normalizeSearchText(value = "") {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s.,-]/gu, " ")
+    .replace(/,/g, "")
+    .replace(/\betb\b|\bbirr\b|\u1265\u122d/gi, " birr ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeToken(token = "") {
+  const clean = normalizeSearchText(token).replace(/[.-]/g, "");
+  if (!clean) return "";
+  if (synonymLookup.has(clean)) return synonymLookup.get(clean);
+  if (clean.endsWith("ies") && clean.length > 4) return clean.slice(0, -3) + "y";
+  if (clean.endsWith("es") && clean.length > 4) return clean.slice(0, -2);
+  if (clean.endsWith("s") && clean.length > 3) return clean.slice(0, -1);
+  return clean;
+}
+
+function expandedTerms(query = "") {
+  const normalized = normalizeSearchText(query);
+  const rawTokens = normalized.split(/\s+/).map(normalizeToken).filter((token) => token.length >= 2 && !searchStopWords.has(token));
+  const terms = new Set(rawTokens);
+  for (const group of synonymGroups) {
+    if (group.some((term) => terms.has(normalizeToken(term)) || normalized.includes(term))) {
+      for (const term of group) terms.add(term);
+      terms.add(group[0]);
+    }
+  }
+  for (const token of [...terms]) {
+    if (token.length > 4) terms.add(token.slice(0, -1));
+  }
+  return [...terms].filter(Boolean).slice(0, 18);
+}
+
+function parsePriceExpression(query = "") {
+  const normalized = normalizeSearchText(query).replace(/(\d+)\s*k\b/g, (_, value) => `${Number(value) * 1000}`);
+  const explicitMax = [
+    /\b(?:under|below|less than|max(?:imum)?|budget)\s+(\d+(?:\.\d+)?)/i,
+    /(?:\u1260\u1273\u127d|\u12e8\u121b\u12ed\u1260\u120d\u1325).{0,12}?(\d+(?:\.\d+)?)/i,
+    /(\d+(?:\.\d+)?).{0,18}(?:\u1260\u1273\u127d|\u12e8\u121b\u12ed\u1260\u120d\u1325)/i
+  ];
+  for (const pattern of explicitMax) {
+    const match = normalized.match(pattern);
+    if (match) return { minPrice: null, maxPrice: Number(match[1]), priceMode: "max" };
+  }
+  const around = normalized.match(/\b(?:around|about|near|approximately)\s+(\d+(?:\.\d+)?)/i);
+  if (around) {
+    const price = Number(around[1]);
+    return { minPrice: Math.max(0, Math.round(price * 0.8)), maxPrice: Math.round(price * 1.2), priceMode: "soft_range" };
+  }
+  return { minPrice: null, maxPrice: null, priceMode: null };
+}
+
+function localInterpretQuery(message = "") {
+  const normalizedQuery = normalizeSearchText(message);
+  const terms = expandedTerms(message);
+  const categoryTerm = terms.find((term) => synonymGroups.some((group) => group[0] === term)) || "";
+  const condition = /\b(new|brand new)\b/i.test(normalizedQuery) ? "new" : /\b(used|second hand|preowned)\b/i.test(normalizedQuery) ? "used" : null;
+  return {
+    normalizedQuery,
+    semanticQuery: normalizedQuery,
+    searchTerms: terms,
+    category: categoryTerm || null,
+    subcategory: null,
+    brand: null,
+    condition,
+    ...parsePriceExpression(message),
+    sortPreference: /\b(newest|latest|recent)\b/i.test(normalizedQuery) ? "newest" : "relevance"
+  };
+}
+
+function mergeIntent(localIntent = {}, geminiIntent = {}) {
+  const explicitPrice = parsePriceExpression(localIntent.normalizedQuery || "");
+  const maxPrice = explicitPrice.maxPrice ?? (Number.isFinite(Number(geminiIntent.maxPrice)) ? Number(geminiIntent.maxPrice) : null);
+  const minPrice = explicitPrice.minPrice ?? (Number.isFinite(Number(geminiIntent.minPrice)) ? Number(geminiIntent.minPrice) : null);
+  return {
+    ...geminiIntent,
+    ...localIntent,
+    semanticQuery: localIntent.semanticQuery || geminiIntent.semanticQuery || "",
+    category: localIntent.category || geminiIntent.category || geminiIntent.subcategory || null,
+    subcategory: geminiIntent.subcategory || null,
+    brand: geminiIntent.brand || null,
+    condition: localIntent.condition || geminiIntent.condition || null,
+    minPrice,
+    maxPrice,
+    priceMode: explicitPrice.priceMode || (maxPrice !== null || minPrice !== null ? "inferred" : null),
+    searchTerms: [...new Set([...(localIntent.searchTerms || []), ...expandedTerms(geminiIntent.semanticQuery || ""), ...expandedTerms(geminiIntent.category || ""), ...expandedTerms(geminiIntent.brand || "")])].slice(0, 24)
+  };
+}
+
+function candidateText(candidate = {}) {
+  return normalizeSearchText([
+    candidate.title,
+    candidate.description,
+    candidate.category_name,
+    candidate.parent_category_name,
+    candidate.brand,
+    candidate.model,
+    candidate.condition,
+    candidate.seller_name,
+    ...(candidate.attributes || []).map((item) => `${item.name || ""} ${item.value || ""}`)
+  ].filter(Boolean).join(" "));
+}
+
+function scoreCandidate(candidate, intent, stageName) {
+  const text = candidateText(candidate);
+  const title = normalizeSearchText(candidate.title);
+  const category = normalizeSearchText([candidate.category_name, candidate.parent_category_name].filter(Boolean).join(" "));
+  const terms = intent.searchTerms || [];
+  const query = intent.normalizedQuery || "";
+  let score = 0;
+  let matched = false;
+  if (query && title.includes(query)) {
+    score += 80;
+    matched = true;
+  }
+  for (const term of terms) {
+    if (!term || term.length < 2) continue;
+    if (title.includes(term)) {
+      score += 18;
+      matched = true;
+    } else if (category.includes(term)) {
+      score += 13;
+      matched = true;
+    } else if (text.includes(term)) {
+      score += 7;
+      matched = true;
+    }
+  }
+  if (intent.category && category.includes(normalizeToken(intent.category))) {
+    score += 20;
+    matched = true;
+  }
+  if (intent.brand && text.includes(normalizeSearchText(intent.brand))) {
+    score += 12;
+    matched = true;
+  }
+  if (intent.condition && normalizeSearchText(candidate.condition) === intent.condition) score += 8;
+  if (Number.isFinite(Number(candidate.price_etb)) && intent.maxPrice !== null && Number(candidate.price_etb) <= Number(intent.maxPrice)) score += 7;
+  if (!matched && stageName !== "stage4_category") return 0;
+  if (candidate.image_url) score += 2;
+  if (candidate.posted_at) score += 2;
+  if (candidate.source === "marketplace" && candidate.is_featured) score += 1;
+  if (stageName === "stage1_hybrid") score += 8;
+  if (stageName === "stage2_relaxed") score += 4;
+  if (stageName === "stage4_category") score -= 4;
+  return score;
+}
+
+function sourceIdentity(item = {}) {
+  return `${item.source}:${item.id}`;
+}
+
+function comparableIdentity(item = {}) {
+  return [
+    normalizeSearchText(item.title),
+    normalizeSearchText(item.brand),
+    normalizeSearchText(item.model),
+    normalizeSearchText(item.category_name || item.parent_category_name),
+    Math.round(Number(item.price_etb || 0) / 100) * 100
+  ].join("|");
+}
+
 function validatePayload(body = {}) {
   const message = cleanText(body.message, 500);
   const conversation = Array.isArray(body.conversation)
@@ -156,11 +340,11 @@ function publicProductSummary(product = {}) {
   };
 }
 
-async function searchStoreProducts({ message, interpreted = {}, limit = 8 }) {
-  const search = `%${cleanText(message, 160)}%`;
-  const category = cleanText(interpreted.category || interpreted.subcategory || "", 120);
-  const minPrice = interpreted.minPrice === null || interpreted.minPrice === undefined ? null : Number(interpreted.minPrice);
-  const maxPrice = interpreted.maxPrice === null || interpreted.maxPrice === undefined ? null : Number(interpreted.maxPrice);
+async function searchStoreProducts({ intent = {}, stage = {}, limit = 48 }) {
+  const terms = Array.isArray(stage.terms) ? stage.terms.map((term) => cleanText(term, 80)).filter(Boolean) : [];
+  const category = cleanText(stage.category || "", 120);
+  const minPrice = intent.minPrice === null || intent.minPrice === undefined ? null : Number(intent.minPrice);
+  const maxPrice = intent.maxPrice === null || intent.maxPrice === undefined ? null : Number(intent.maxPrice);
   const { rows } = await query(
     `SELECT p.*, p.created_at AS posted_at, c.name AS category_name, c.slug AS category_slug,
       parent.name AS parent_category_name,
@@ -169,50 +353,197 @@ async function searchStoreProducts({ message, interpreted = {}, limit = 8 }) {
       COALESCE((SELECT json_agg(json_build_object('id', variant.id, 'name', variant.name, 'size', variant.size, 'color', variant.color, 'model', variant.model, 'price_adjustment', variant.price_adjustment, 'stock_status', variant.stock_status) ORDER BY variant.display_order, variant.name)
         FROM product_variants variant WHERE variant.product_id = p.id AND variant.is_active = TRUE), '[]') AS variants,
       CASE
-        WHEN p.name ILIKE $1 THEN 4
-        WHEN c.name ILIKE $1 OR parent.name ILIKE $1 THEN 3
-        WHEN p.description ILIKE $1 THEN 2
+        WHEN EXISTS (SELECT 1 FROM unnest($1::text[]) term WHERE p.name ILIKE '%' || term || '%') THEN 4
+        WHEN EXISTS (SELECT 1 FROM unnest($1::text[]) term WHERE c.name ILIKE '%' || term || '%' OR parent.name ILIKE '%' || term || '%') THEN 3
+        WHEN EXISTS (SELECT 1 FROM unnest($1::text[]) term WHERE p.description ILIKE '%' || term || '%') THEN 2
         ELSE 1
       END AS relevance_score
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN categories parent ON parent.id = c.parent_category_id
      WHERE p.is_visible = TRUE
-       AND ($1 = '%%' OR p.name ILIKE $1 OR p.description ILIKE $1 OR c.name ILIKE $1 OR parent.name ILIKE $1)
+       AND ($1::text[] = '{}'::text[] OR EXISTS (
+         SELECT 1 FROM unnest($1::text[]) term
+         WHERE p.name ILIKE '%' || term || '%'
+           OR p.description ILIKE '%' || term || '%'
+           OR c.name ILIKE '%' || term || '%'
+           OR parent.name ILIKE '%' || term || '%'
+           OR EXISTS (SELECT 1 FROM product_variants variant WHERE variant.product_id = p.id AND variant.is_active = TRUE AND concat_ws(' ', variant.name, variant.size, variant.color, variant.model, variant.sku) ILIKE '%' || term || '%')
+       ))
        AND ($2 = '' OR c.name ILIKE $2 OR parent.name ILIKE $2 OR c.slug = $3 OR parent.slug = $3)
        AND ($4::numeric IS NULL OR p.price >= $4::numeric)
        AND ($5::numeric IS NULL OR p.price <= $5::numeric)
      GROUP BY p.id, c.name, c.slug, parent.name
      ORDER BY relevance_score DESC, p.created_at DESC
      LIMIT $6`,
-    [search, category ? `%${category}%` : "", category.toLowerCase().replace(/\s+/g, "-"), Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, limit]
+    [terms, category ? `%${category}%` : "", category.toLowerCase().replace(/\s+/g, "-"), Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, limit]
   );
-  return rows.map(publicProductSummary);
+  return rows.map((row) => ({ ...publicProductSummary(row), final_score: scoreCandidate(publicProductSummary(row), intent, stage.name), fallback_stage: stage.name }));
+}
+
+async function searchMarketplaceListings({ intent = {}, stage = {}, limit = 48 }) {
+  const terms = Array.isArray(stage.terms) ? stage.terms.map((term) => cleanText(term, 80)).filter(Boolean) : [];
+  const category = cleanText(stage.category || "", 120);
+  const minPrice = intent.minPrice === null || intent.minPrice === undefined ? null : Number(intent.minPrice);
+  const maxPrice = intent.maxPrice === null || intent.maxPrice === undefined ? null : Number(intent.maxPrice);
+  const condition = stage.keepCondition ? cleanText(intent.condition, 40) : "";
+  const { rows } = await query(
+    `SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name, c.slug AS category_slug,
+       parent.name AS parent_category_name, parent.slug AS parent_category_slug,
+       COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
+       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
+         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
+       COALESCE((SELECT json_agg(json_build_object('id', value.id, 'category_attribute_id', attr.id, 'name', attr.name, 'key', attr.key, 'input_type', attr.input_type, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)
+         FROM listing_attribute_values value JOIN category_attributes attr ON attr.id = value.category_attribute_id WHERE value.listing_id = l.id), '[]') AS attributes
+     FROM marketplace_listings l
+     JOIN marketplace_sellers s ON s.id = l.seller_id
+     JOIN categories c ON c.id = l.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
+     WHERE l.status = 'published'
+       AND l.deleted_at IS NULL
+       AND (l.expires_at IS NULL OR l.expires_at > NOW())
+       AND s.deleted_at IS NULL
+       AND s.seller_status = 'active'
+       AND c.is_active = TRUE
+       AND c.allow_seller_listings = TRUE
+       AND ($1::text[] = '{}'::text[] OR EXISTS (
+         SELECT 1 FROM unnest($1::text[]) term
+         WHERE l.title ILIKE '%' || term || '%'
+           OR l.description ILIKE '%' || term || '%'
+           OR l.brand ILIKE '%' || term || '%'
+           OR l.condition ILIKE '%' || term || '%'
+           OR c.name ILIKE '%' || term || '%'
+           OR parent.name ILIKE '%' || term || '%'
+           OR EXISTS (SELECT 1 FROM marketplace_listing_variants variant WHERE variant.listing_id = l.id AND variant.is_active = TRUE AND concat_ws(' ', variant.label, variant.sku) ILIKE '%' || term || '%')
+           OR EXISTS (
+             SELECT 1 FROM listing_attribute_values value
+             JOIN category_attributes attr ON attr.id = value.category_attribute_id
+             WHERE value.listing_id = l.id
+               AND concat_ws(' ', attr.name, attr.key, value.value_text, value.value_number::text, value.value_boolean::text, value.value_json::text) ILIKE '%' || term || '%'
+           )
+       ))
+       AND ($2 = '' OR c.name ILIKE $2 OR parent.name ILIKE $2 OR c.slug = $3 OR parent.slug = $3)
+       AND ($4::numeric IS NULL OR l.price_etb >= $4::numeric)
+       AND ($5::numeric IS NULL OR l.price_etb <= $5::numeric)
+       AND ($6 = '' OR l.condition = $6)
+     GROUP BY l.id, c.name, c.slug, parent.name, parent.slug, s.business_name, s.full_name, s.email
+     ORDER BY l.is_featured DESC, l.published_at DESC NULLS LAST, l.created_at DESC
+     LIMIT $7`,
+    [terms, category ? `%${category}%` : "", category.toLowerCase().replace(/\s+/g, "-"), Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, condition, limit]
+  );
+  return rows.map((row) => ({ ...publicListingSummary(row), final_score: scoreCandidate(publicListingSummary(row), intent, stage.name), fallback_stage: stage.name }));
+}
+
+function retrievalStages(intent = {}) {
+  const terms = intent.searchTerms || [];
+  const category = intent.category || intent.subcategory || "";
+  return [
+    { name: "stage1_hybrid", terms, category, keepCondition: true },
+    { name: "stage2_relaxed", terms, category: "", keepCondition: false },
+    { name: "stage3_keyword", terms: terms.map((term) => term.length > 5 ? term.slice(0, -1) : term), category: "", keepCondition: false },
+    { name: "stage4_category", terms: [], category, keepCondition: false }
+  ].filter((stage) => stage.terms.length || stage.category);
+}
+
+function diagnosticsLog(payload = {}) {
+  if (process.env.NODE_ENV === "production") return;
+  const safe = {
+    query: payload.query,
+    normalized_query: payload.intent?.normalizedQuery,
+    search_terms: payload.intent?.searchTerms,
+    filters: {
+      category: payload.intent?.category || null,
+      condition: payload.intent?.condition || null,
+      minPrice: payload.intent?.minPrice ?? null,
+      maxPrice: payload.intent?.maxPrice ?? null,
+      priceMode: payload.intent?.priceMode || null
+    },
+    store_candidates: payload.storeCandidates || 0,
+    marketplace_candidates: payload.marketplaceCandidates || 0,
+    final_result_count: payload.finalCount || 0,
+    fallback_stage: payload.fallbackStage || "none",
+    removed: payload.removed || {}
+  };
+  console.log("[buyer-ai-assistant] retrieval diagnostics", safe);
 }
 
 function dedupeResults(results = []) {
   const seen = new Set();
-  const titlePriceSeen = new Set();
+  const fuzzySeen = new Set();
   const deduped = [];
   for (const item of results) {
-    const sourceKey = `${item.source}:${item.id}`;
-    const titlePriceKey = `${String(item.title || "").toLowerCase().trim()}:${Number(item.price_etb || 0)}`;
-    if (seen.has(sourceKey) || titlePriceSeen.has(titlePriceKey)) continue;
+    const sourceKey = sourceIdentity(item);
+    const fuzzyKey = comparableIdentity(item);
+    if (seen.has(sourceKey)) continue;
+    if (fuzzySeen.has(fuzzyKey) && item.source === "marketplace") continue;
     seen.add(sourceKey);
-    titlePriceSeen.add(titlePriceKey);
+    fuzzySeen.add(fuzzyKey);
     deduped.push(item);
   }
   return deduped;
 }
 
 function mergeRankResults({ products = [], marketplace = [], limit = 8 }) {
-  const merged = [];
-  const maxLength = Math.max(products.length, marketplace.length);
-  for (let index = 0; index < maxLength; index += 1) {
-    if (marketplace[index]) merged.push(marketplace[index]);
-    if (products[index]) merged.push(products[index]);
-  }
+  const merged = [...marketplace, ...products].sort((a, b) => (Number(b.final_score || 0) - Number(a.final_score || 0)) || String(b.posted_at || "").localeCompare(String(a.posted_at || "")));
   return dedupeResults(merged).slice(0, limit);
+}
+
+async function retrieveBuyerCandidates({ message, settings, interpreted = {}, selectedCount = 0 }) {
+  const candidateLimit = Math.max(settings.maxProducts * 6, selectedCount, 24);
+  const localIntent = localInterpretQuery(message);
+  const intent = mergeIntent(localIntent, interpreted || {});
+  const stages = retrievalStages(intent);
+  const productMap = new Map();
+  const marketplaceMap = new Map();
+  let fallbackStage = "none";
+
+  if (settings.searchMarketplace) {
+    try {
+      const semanticResult = await aiProductSearchService.search({ query: message, page: 1, limit: Math.min(candidateLimit, 48), ignoreFilters: ["category", "subcategory", "brand", "condition", "color", "size", "model"] });
+      for (const listing of semanticResult.items || []) {
+        const summary = publicListingSummary(listing);
+        marketplaceMap.set(sourceIdentity(summary), { ...summary, final_score: scoreCandidate(summary, intent, "stage1_hybrid") + 12, fallback_stage: semanticResult.mode || "semantic" });
+      }
+      if (semanticResult.interpreted) Object.assign(intent, mergeIntent(intent, semanticResult.interpreted));
+    } catch (error) {
+      fallbackStage = error.code || "semantic_failed";
+      console.warn("[buyer-ai-assistant] semantic marketplace search fallback", { reason: error.code || error.status || "search_error" });
+    }
+  }
+
+  for (const stage of stages) {
+    const beforeProducts = productMap.size;
+    const beforeMarketplace = marketplaceMap.size;
+    if (settings.searchProducts) {
+      for (const product of await searchStoreProducts({ intent, stage, limit: candidateLimit })) {
+        productMap.set(sourceIdentity(product), product);
+      }
+    }
+    if (settings.searchMarketplace) {
+      for (const listing of await searchMarketplaceListings({ intent, stage, limit: candidateLimit })) {
+        marketplaceMap.set(sourceIdentity(listing), listing);
+      }
+    }
+    if (productMap.size + marketplaceMap.size >= settings.maxProducts) {
+      fallbackStage = stage.name;
+      break;
+    }
+    if (productMap.size > beforeProducts || marketplaceMap.size > beforeMarketplace) fallbackStage = stage.name;
+  }
+
+  const products = [...productMap.values()];
+  const marketplace = [...marketplaceMap.values()];
+  const merged = mergeRankResults({ products, marketplace, limit: settings.maxProducts });
+  diagnosticsLog({
+    query: message,
+    intent,
+    storeCandidates: products.length,
+    marketplaceCandidates: marketplace.length,
+    finalCount: merged.length,
+    fallbackStage,
+    removed: { deduped: Math.max(0, products.length + marketplace.length - dedupeResults([...products, ...marketplace]).length) }
+  });
+  return { listings: merged, intent, fallbackStage, productCount: products.length, marketplaceCount: marketplace.length };
 }
 
 function withTimeout(promise) {
@@ -235,9 +566,12 @@ function parseGeminiJson(response) {
   return JSON.parse(text);
 }
 
-function fallbackAnswer(message, listings = []) {
+function fallbackAnswer(message, listings = [], fallbackStage = "none") {
   if (!listings.length) {
     return "I could not find matching active products or published marketplace listings. Try widening the category, price range, condition, or search words.";
+  }
+  if (fallbackStage && fallbackStage !== "stage1_hybrid" && fallbackStage !== "none") {
+    return "I could not find an exact match, but here are the closest available options from Habesha Hub store products and marketplace listings.";
   }
   return `I found ${listings.length} active result${listings.length === 1 ? "" : "s"} from Habesha Hub store products and marketplace listings. Please open the cards to confirm the provided details.`;
 }
@@ -343,20 +677,8 @@ async function chat(body = {}) {
   const selectedListings = settings.searchMarketplace ? await listingService.getPublishedListingsByIds(data.selectedListingIds) : [];
   const currentListing = data.currentListingId ? await listingService.getPublishedListingBySlug(data.currentListingId) : null;
   const searchLimit = Math.max(settings.maxProducts, selectedListings.length || 0, currentListing ? 4 : 0);
-  let searchResult = { items: [], interpreted: {}, fallback: false };
-  if (settings.searchMarketplace) {
-    try {
-      searchResult = await aiProductSearchService.search({ query: data.message, page: 1, limit: searchLimit });
-    } catch (error) {
-      console.warn("[buyer-ai-assistant] marketplace search fallback", { reason: error.code || error.status || "search_error" });
-      searchResult = { items: [], interpreted: {}, fallback: true };
-    }
-  }
-  const marketplaceResults = Array.isArray(searchResult.items) ? searchResult.items.map(publicListingSummary) : [];
-  const productResults = settings.searchProducts
-    ? await searchStoreProducts({ message: data.message, interpreted: searchResult.interpreted || {}, limit: searchLimit })
-    : [];
-  const searchListings = mergeRankResults({ products: productResults, marketplace: marketplaceResults, limit: searchLimit });
+  const retrieval = await retrieveBuyerCandidates({ message: data.message, settings: { ...settings, maxProducts: searchLimit }, selectedCount: selectedListings.length });
+  const searchListings = retrieval.listings;
   const contextListings = [
     ...selectedListings.map(publicListingSummary),
     ...(currentListing ? [publicListingSummary(currentListing)] : [])
@@ -365,7 +687,7 @@ async function chat(body = {}) {
   const listings = [...byId.values()].slice(0, settings.maxProducts);
   const comparison = wantsComparison || selectedListings.length >= 2 ? comparisonFromListings(listings.slice(0, 4)) : null;
 
-  let ai = { answer: fallbackAnswer(data.message, listings), suggestions: settings.prompts.slice(0, 4), reasonMap: new Map() };
+  let ai = { answer: fallbackAnswer(data.message, listings, retrieval.fallbackStage), suggestions: settings.prompts.slice(0, 4), reasonMap: new Map() };
   try {
     ai = await generateGroundedAnswer({
       message: data.message,
@@ -380,12 +702,12 @@ async function chat(body = {}) {
 
   return {
     ok: true,
-    answer: ai.answer || fallbackAnswer(data.message, listings),
-    intent: searchResult.interpreted || {},
+    answer: ai.answer || fallbackAnswer(data.message, listings, retrieval.fallbackStage),
+    intent: retrieval.intent || {},
     listings: listings.map((listing) => ({ ...listing, reason: ai.reasonMap.get(String(listing.id)) || "" })),
     comparison,
     suggestions: ai.suggestions.length ? ai.suggestions : settings.prompts.slice(0, 4),
-    fallback: searchResult.fallback || !isAssistantEnabledByEnv()
+    fallback: retrieval.fallbackStage !== "stage1_hybrid" || !isAssistantEnabledByEnv()
   };
 }
 
@@ -395,5 +717,14 @@ module.exports = {
   validatePayload,
   publicListingSummary,
   publicProductSummary,
-  comparisonFromListings
+  comparisonFromListings,
+  normalizeSearchText,
+  expandedTerms,
+  parsePriceExpression,
+  localInterpretQuery,
+  mergeIntent,
+  scoreCandidate,
+  dedupeResults,
+  mergeRankResults,
+  retrieveBuyerCandidates
 };
