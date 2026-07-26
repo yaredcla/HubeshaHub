@@ -1024,7 +1024,15 @@ function marketplaceToAssistantItem(listing = {}) {
 }
 
 async function assistantCatalogFallback(message) {
-  const query = encodeURIComponent(message);
+  const normalized = String(message || "").toLowerCase();
+  const fallbackQuery = /\bbeauty|skin ?care|skincare|soap|perfume|fragrance|cosmetic|makeup|cream|lotion\b/i.test(normalized)
+    ? "beauty skin care soap perfume fragrance"
+    : /\bphone|mobile|smartphone|ስልክ\b/i.test(normalized)
+      ? "phone mobile smartphone"
+      : /\bshoe|shoes|sneaker|footwear\b/i.test(normalized)
+        ? "shoe shoes sneaker"
+        : message;
+  const query = encodeURIComponent(fallbackQuery);
   try {
     const [products, marketplace] = await Promise.all([
       api.get(`/api/products?page=1&limit=8&search=${query}`).catch(() => ({ items: [] })),

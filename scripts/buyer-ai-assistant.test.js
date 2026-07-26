@@ -80,6 +80,9 @@ test("buyer AI assistant normalizes plurals, synonyms, Amharic phone terms, and 
   assert.ok(assistant.expandedTerms("smartphones").includes("phone"));
   assert.ok(assistant.expandedTerms("sneakers").includes("footwear"));
   assert.ok(assistant.expandedTerms("\u1235\u120d\u12ad under 30000").includes("phone"));
+  assert.ok(assistant.expandedTerms("beauty products").includes("skincare"));
+  assert.ok(assistant.expandedTerms("beauty products").includes("perfume"));
+  assert.ok(assistant.expandedTerms("beauty products").includes("soap"));
   assert.equal(assistant.parsePriceExpression("phone under 50k").maxPrice, 50000);
   assert.equal(assistant.parsePriceExpression("budget 50,000 birr").maxPrice, 50000);
   assert.equal(assistant.parsePriceExpression("cheap phone").maxPrice, null);
@@ -181,6 +184,18 @@ test("buyer AI assistant asks concise clarification questions and remembers prev
     ],
     intent: assistant.rememberedIntent([{ role: "user", content: "I want something nice" }], "beauty products")
   }), null);
+  assert.equal(
+    assistant.shouldAskClarifyingQuestion({ message: "I need a phone", conversation: [], intent: assistant.rememberedIntent([], "I need a phone") }),
+    "Sure, I can help with phones. What's your approximate budget?"
+  );
+  assert.equal(
+    assistant.shouldAskClarifyingQuestion({ message: "beauty products", conversation: [], intent: assistant.rememberedIntent([], "beauty products") }),
+    "Sure. Are you looking for perfume, skincare, soap, or makeup?"
+  );
+  assert.equal(
+    assistant.shouldAskClarifyingQuestion({ message: "perfume", conversation: [], intent: assistant.rememberedIntent([], "perfume") }),
+    null
+  );
 });
 
 test("buyer AI assistant public copy is neutral catalog language", () => {
@@ -202,7 +217,15 @@ test("buyer AI assistant widget falls back to normal catalog APIs when AI return
   assert.match(app, /async function assistantCatalogFallback/);
   assert.match(app, /\/api\/products\?page=1&limit=8&search=/);
   assert.match(app, /\/api\/marketplace\/listings\?page=1&limit=8&search=/);
+  assert.match(app, /beauty skin care soap perfume fragrance/);
+  assert.match(app, /phone mobile smartphone/);
   assert.match(app, /I found these available products in the Habesha Hub catalog/);
+});
+
+test("buyer AI assistant gives category-specific no-result recovery", () => {
+  assert.match(assistant.fallbackAnswer("I need a phone", []), /Try smartphone, mobile, Samsung, Tecno/);
+  assert.match(assistant.fallbackAnswer("beauty products", []), /Try perfume, fragrance, skincare, soap, or makeup/);
+  assert.match(assistant.fallbackAnswer("shoe", []), /Try shoes, sneakers/);
 });
 
 test("buyer AI assistant rewrites marketplace-only no-result wording to catalog wording", () => {

@@ -84,8 +84,8 @@ const synonymGroups = [
   ["footwear", "shoe", "shoes", "sneaker", "sneakers", "boot", "boots"],
   ["refrigerator", "fridge", "freezer"],
   ["audio accessory", "earphone", "earphones", "earbud", "earbuds", "headset", "headsets", "headphone", "headphones"],
-  ["perfume", "perfumes", "fragrance", "fragrances"],
-  ["beauty", "cosmetic", "cosmetics", "skincare", "skin care", "soap", "soaps", "fruity fragrance"],
+  ["perfume", "perfumes", "fragrance", "fragrances", "scent", "cologne"],
+  ["beauty", "beauty products", "cosmetic", "cosmetics", "skincare", "skin care", "skin-care", "soap", "soaps", "bath soap", "fruity fragrance", "perfume", "perfumes", "fragrance", "fragrances", "makeup", "cream", "lotion"],
   ["clothing", "cloth", "clothes", "dress", "dresses", "shirt", "shirts"]
 ];
 
@@ -224,6 +224,7 @@ function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, 
   if (category === "phone" && hasPrice && hasBrand && !hasUse) return "Perfect. Do you mainly want it for photography, gaming, business, or everyday use?";
   if (category === "laptop" && !hasPrice) return "Sure. What's your approximate laptop budget?";
   if (category === "television" && !/\b\d{2}\s*(inch|inches|")\b/i.test(fullText)) return "What screen size are you looking for?";
+  if (category === "beauty" && priorUserTurns === 0 && !/\b(perfume|fragrance|soap|skincare|skin care|cream|lotion|makeup)\b/i.test(fullText)) return "Sure. Are you looking for perfume, skincare, soap, or makeup?";
   if (category === "footwear" && !gender && /\b(size|men|women|black|brown|white)\b/i.test(fullText)) return null;
   if (terms.has("clothing") && !gender) return "Is this for men, women, or children?";
   return null;
@@ -687,7 +688,16 @@ function parseGeminiJson(response) {
 
 function fallbackAnswer(message, catalogItems = [], fallbackStage = "none") {
   if (!catalogItems.length) {
-    return "I could not find matching available products in the catalog. Try widening the category, price range, or search words.";
+    const intent = localInterpretQuery(message);
+    const category = intent.category || "that item";
+    const suggestion = category === "phone"
+      ? "Try smartphone, mobile, Samsung, Tecno, or remove the budget."
+      : category === "beauty"
+        ? "Try perfume, fragrance, skincare, soap, or makeup."
+        : category === "footwear"
+          ? "Try shoes, sneakers, men's shoes, women's shoes, or a size."
+          : "Try a broader product type or fewer details.";
+    return `I could not find ${category} in the current Habesha Hub catalog. ${suggestion}`;
   }
   if (fallbackStage && fallbackStage !== "stage1_hybrid" && fallbackStage !== "none") {
     return "I could not find an exact match, but here are the closest available options from the Habesha Hub catalog.";
@@ -879,6 +889,7 @@ module.exports = {
   shouldAskClarifyingQuestion,
   userConversationText,
   normalizeAssistantAnswer,
+  fallbackAnswer,
   mergeIntent,
   scoreCandidate,
   dedupeResults,
