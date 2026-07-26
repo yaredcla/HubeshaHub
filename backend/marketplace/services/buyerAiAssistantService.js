@@ -71,9 +71,9 @@ function parsePrompts(value) {
   return [
     "Find phones under 50,000 ETB",
     "Show laptops suitable for programming",
-    "Compare these products",
     "Find a gift for a child",
-    "Show recently posted electronics"
+    "Show recently posted electronics",
+    "Help me choose a good product"
   ];
 }
 
@@ -225,7 +225,7 @@ function detectBrandPreference(text = "") {
 }
 
 function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, selectedCount = 0 }) {
-  if (selectedCount > 1 || /\b(compare|comparison|versus|vs|show|find|search|available|options)\b/i.test(message)) return null;
+  if (selectedCount > 1 || /\b(show|find|search|available|options)\b/i.test(message)) return null;
   const fullText = userConversationText(conversation, message);
   const priorUserTurns = (conversation || []).filter((item) => item.role === "user" && item.content && item.content !== message).length;
   const priorAssistantText = (conversation || []).filter((item) => item.role === "assistant").map((item) => item.content || "").join(" ");
@@ -349,16 +349,12 @@ function validatePayload(body = {}) {
       content: cleanText(item?.content, 500)
     })).filter((item) => item.content)
     : [];
-  const selectedListingIds = Array.isArray(body.selectedListingIds)
-    ? [...new Set(body.selectedListingIds.map((item) => cleanText(item, 80)).filter(Boolean))].slice(0, 4)
-    : [];
   const currentListingId = cleanText(body.currentListingId, 80) || null;
   const fields = {};
   if (message.length < 2) fields.message = "Message must be at least 2 characters.";
   if (message.length > 500) fields.message = "Message must be 500 characters or fewer.";
   if (Array.isArray(body.conversation) && body.conversation.length > 12) fields.conversation = "Conversation is too long. Please clear the chat and try again.";
-  if (Array.isArray(body.selectedListingIds) && body.selectedListingIds.length > 4) fields.selectedListingIds = "Select no more than 4 listings to compare.";
-  return { data: { message, conversation, selectedListingIds, currentListingId }, fields };
+  return { data: { message, conversation, currentListingId }, fields };
 }
 
 function listingImage(listing = {}) {
@@ -724,29 +720,7 @@ function fallbackAnswer(message, catalogItems = [], fallbackStage = "none") {
   return `I found ${catalogItems.length} available option${catalogItems.length === 1 ? "" : "s"} in the Habesha Hub catalog. Please open the cards to confirm the details.`;
 }
 
-function comparisonFromListings(listings = []) {
-  if (listings.length < 2) return null;
-  return {
-    listings: listings.map((listing) => ({
-      id: listing.id,
-      source: listing.source,
-      source_label: listing.source_label,
-      title: listing.title,
-      price_etb: listing.price_etb,
-      condition: listing.condition,
-      category_name: listing.category_name,
-      seller_name: listing.seller_name,
-      posted_at: listing.posted_at,
-      attributes: listing.attributes,
-      missing_information: [
-        listing.description ? "" : "Description was not provided by the seller.",
-        listing.attributes.length ? "" : "Detailed attributes were not provided by the seller."
-      ].filter(Boolean)
-    }))
-  };
-}
-
-async function generateGroundedAnswer({ message, conversation, listings, currentListing, comparison }) {
+async function generateGroundedAnswer({ message, conversation, listings, currentListing }) {
   if (!isAssistantEnabledByEnv()) throw Object.assign(new Error("AI assistant is not configured."), { code: "AI_UNAVAILABLE" });
   const catalogItems = Array.isArray(listings) ? listings : [];
   const response = await withTimeout(genai().models.generateContent({
@@ -756,9 +730,9 @@ async function generateGroundedAnswer({ message, conversation, listings, current
       recentConversation: conversation,
       currentListing,
       catalogItems,
-      comparison,
       rules: [
         "Use only the provided catalog items as product facts.",
+        "You may give general shopping guidance from broad product knowledge, but do not present outside-web products as available on Habesha Hub.",
         "Never say you searched only marketplace listings; the provided catalog combines Store products and Marketplace listings.",
         "If no catalog items are provided, say you could not find it in the current Habesha Hub catalog.",
         "Do not invent warranty, battery health, delivery time, authenticity, stock, discounts, return policy, or seller reputation.",
@@ -836,12 +810,10 @@ async function chat(body = {}) {
     return { ok: false, answer: "AI shopping assistant is currently disabled.", intent: {}, listings: [], comparison: null, suggestions: settings.prompts };
   }
 
-  const wantsComparison = /\b(compare|comparison|versus|vs)\b/i.test(data.message) || /አወዳድር|ልዩነት/.test(data.message);
-  const selectedListings = settings.searchMarketplace ? await listingService.getPublishedListingsByIds(data.selectedListingIds) : [];
   const currentListing = data.currentListingId ? await listingService.getPublishedListingBySlug(data.currentListingId) : null;
-  const searchLimit = Math.max(settings.maxProducts, selectedListings.length || 0, currentListing ? 4 : 0);
+  const searchLimit = Math.max(settings.maxProducts, currentListing ? 4 : 0);
   const conversationIntent = rememberedIntent(data.conversation, data.message);
-  const clarification = shouldAskClarifyingQuestion({ message: data.message, conversation: data.conversation, intent: conversationIntent, selectedCount: selectedListings.length });
+  const clarification = shouldAskClarifyingQuestion({ message: data.message, conversation: data.conversation, intent: conversationIntent, selectedCount: 0 });
   if (clarification) {
     return {
       ok: true,
@@ -858,16 +830,14 @@ async function chat(body = {}) {
     message: userConversationText(data.conversation, data.message),
     settings: { ...settings, maxProducts: searchLimit },
     interpreted: conversationIntent,
-    selectedCount: selectedListings.length
+    selectedCount: 0
   });
   const searchListings = retrieval.listings;
   const contextListings = [
-    ...selectedListings.map(publicListingSummary),
     ...(currentListing ? [publicListingSummary(currentListing)] : [])
   ];
   const byId = new Map([...contextListings, ...searchListings].map((listing) => [`${listing.source}:${listing.id}`, listing]));
   const listings = [...byId.values()].slice(0, settings.maxProducts);
-  const comparison = wantsComparison || selectedListings.length >= 2 ? comparisonFromListings(listings.slice(0, 4)) : null;
 
   let ai = { answer: fallbackAnswer(data.message, listings, retrieval.fallbackStage), suggestions: settings.prompts.slice(0, 4), reasonMap: new Map() };
   try {
@@ -875,8 +845,7 @@ async function chat(body = {}) {
       message: data.message,
       conversation: data.conversation,
       currentListing: currentListing ? publicListingSummary(currentListing) : null,
-      listings,
-      comparison
+      listings
     });
   } catch (error) {
     console.warn("[buyer-ai-assistant] narration fallback", { reason: error.code || error.status || "provider_error", result_count: listings.length });
@@ -887,7 +856,7 @@ async function chat(body = {}) {
     answer: ai.answer || fallbackAnswer(data.message, listings, retrieval.fallbackStage),
     intent: retrieval.intent || {},
     listings: listings.map((listing) => ({ ...listing, reason: ai.reasonMap.get(String(listing.id)) || "" })),
-    comparison,
+    comparison: null,
     suggestions: ai.suggestions.length ? ai.suggestions : settings.prompts.slice(0, 4),
     fallback: retrieval.fallbackStage !== "stage1_hybrid" || !isAssistantEnabledByEnv()
   };
@@ -899,7 +868,6 @@ module.exports = {
   validatePayload,
   publicListingSummary,
   publicProductSummary,
-  comparisonFromListings,
   normalizeSearchText,
   expandedTerms,
   parsePriceExpression,

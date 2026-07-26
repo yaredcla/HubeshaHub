@@ -37,7 +37,7 @@ let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
 const productPreviewStore = new Map();
 const imagePreviewState = { images: [], index: 0, zoom: 1, title: "" };
-const buyerAssistantState = { initialized: false, open: false, messages: [], currentListingId: null, selectedListingIds: [] };
+const buyerAssistantState = { initialized: false, open: false, messages: [], currentListingId: null };
 const tutorialVideos = [
   {
     key: "how-to-order",
@@ -753,7 +753,6 @@ function marketplaceCard(listing) {
           : hasVariants
           ? `<a class="btn" href="marketplace-listing.html?id=${escapeHtml(slug)}">Choose Options</a>`
           : `<button class="btn" data-add-marketplace="${escapeHtml(listing.id)}" type="button">Add to Cart</button>`}
-        <button class="btn secondary ai-compare-button" data-ai-select-listing="${escapeHtml(listing.id)}" type="button">Compare</button>
       </div>
     </article>`;
 }
@@ -833,13 +832,6 @@ function bindMarketplaceCards(listings) {
       openImagePreview(marketplaceImages(listing), 0, listing?.title || "Marketplace image");
     });
   });
-  document.querySelectorAll("[data-ai-select-listing]").forEach((button) => {
-    button.addEventListener("click", () => {
-      toggleAssistantListingSelection(button.dataset.aiSelectListing);
-      button.textContent = buyerAssistantState.selectedListingIds.includes(button.dataset.aiSelectListing) ? "Selected" : "Compare";
-      openBuyerAssistant();
-    });
-  });
 }
 
 function bindAddButtons(products) {
@@ -864,9 +856,9 @@ function parseAssistantPrompts(value) {
   return [
     "Find phones under 50,000 ETB",
     "Show laptops suitable for programming",
-    "Compare these products",
     "Find a gift for a child",
-    "Show recently posted electronics"
+    "Show recently posted electronics",
+    "Help me choose a good product"
   ];
 }
 
@@ -912,7 +904,7 @@ function initBuyerAssistantWidget() {
       <div class="buyer-ai-prompts" data-ai-prompts>${prompts.map((prompt) => `<button type="button" data-ai-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join("")}</div>
       <form class="buyer-ai-form" data-ai-form>
         <label class="sr-only" for="buyer-ai-input">Ask the AI shopping assistant</label>
-        <input id="buyer-ai-input" class="field" name="message" maxlength="500" autocomplete="off" placeholder="Ask for products, comparisons, or advice">
+        <input id="buyer-ai-input" class="field" name="message" maxlength="500" autocomplete="off" placeholder="Ask what to buy, your budget, or what you need help choosing">
         <button class="btn" type="submit">Send</button>
       </form>
       <button class="buyer-ai-clear" type="button" data-ai-clear>Start New Conversation</button>
@@ -923,7 +915,6 @@ function initBuyerAssistantWidget() {
   root.querySelector("[data-ai-close]").addEventListener("click", closeBuyerAssistant);
   root.querySelector("[data-ai-clear]").addEventListener("click", () => {
     buyerAssistantState.messages = [];
-    buyerAssistantState.selectedListingIds = [];
     renderBuyerAssistantMessages();
   });
   root.querySelectorAll("[data-ai-prompt]").forEach((button) => {
@@ -956,14 +947,6 @@ function closeBuyerAssistant() {
   root.querySelector("[data-ai-panel]").hidden = true;
   root.querySelector("[data-ai-toggle]").setAttribute("aria-expanded", "false");
   buyerAssistantState.open = false;
-}
-
-function toggleAssistantListingSelection(listingId) {
-  if (!listingId) return;
-  const exists = buyerAssistantState.selectedListingIds.includes(listingId);
-  buyerAssistantState.selectedListingIds = exists
-    ? buyerAssistantState.selectedListingIds.filter((id) => id !== listingId)
-    : [...buyerAssistantState.selectedListingIds, listingId].slice(-4);
 }
 
 function renderBuyerAssistantMessages(loading = false) {
@@ -1064,11 +1047,9 @@ async function submitBuyerAssistantMessage(event) {
       const response = await api.post("/api/marketplace/buyer/ai-assistant", {
         message,
         conversation: buyerAssistantState.messages.slice(-8).map((item) => ({ role: item.role, content: item.content })),
-        currentListingId: buyerAssistantState.currentListingId,
-        selectedListingIds: buyerAssistantState.selectedListingIds
+        currentListingId: buyerAssistantState.currentListingId
       });
       if (!response.ok && !response.listings?.length) assistantEvent("assistant_error", { reason: "disabled_or_empty" });
-      if (response.comparison) assistantEvent("comparison_requested");
       let listings = response.listings || [];
       let content = response.answer || "AI shopping assistant is not available yet.";
       if (!listings.length) {

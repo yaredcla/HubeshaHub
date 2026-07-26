@@ -11,28 +11,11 @@ test("buyer AI assistant validates public chat payload limits", () => {
   const empty = assistant.validatePayload({ message: "" });
   assert.equal(empty.fields.message, "Message must be at least 2 characters.");
 
-  const tooManySelected = assistant.validatePayload({
-    message: "compare these",
-    selectedListingIds: ["1", "2", "3", "4", "5"]
-  });
-  assert.match(tooManySelected.fields.selectedListingIds, /no more than 4/);
-
   const longConversation = assistant.validatePayload({
     message: "find shoes",
     conversation: Array.from({ length: 13 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: "hello" }))
   });
   assert.match(longConversation.fields.conversation, /too long/);
-});
-
-test("buyer AI assistant comparison is grounded in provided listing summaries", () => {
-  const comparison = assistant.comparisonFromListings([
-    { id: "a", title: "Phone A", price_etb: 100, condition: "used", category_name: "Phones", seller_name: "Seller A", posted_at: "2026-07-01", attributes: [] },
-    { id: "b", title: "Phone B", price_etb: 200, condition: "new", category_name: "Phones", seller_name: "Seller B", posted_at: "2026-07-02", attributes: [{ name: "Storage", value: "128GB" }] }
-  ]);
-  assert.equal(comparison.listings.length, 2);
-  assert.equal(comparison.listings[0].source, undefined);
-  assert.equal(comparison.listings[0].missing_information.includes("Detailed attributes were not provided by the seller."), true);
-  assert.equal(comparison.listings[1].attributes[0].value, "128GB");
 });
 
 test("buyer AI assistant route is public, rate limited, and mounted before listing slug route", () => {
@@ -48,7 +31,6 @@ test("buyer AI assistant uses existing search and public listing eligibility", (
   const repo = read("backend/marketplace/repositories/listingRepository.js");
   assert.match(service, /searchStoreProducts/);
   assert.match(service, /mergeRankResults/);
-  assert.match(service, /listingService\.getPublishedListingsByIds/);
   assert.match(service, /PostgreSQL Store products and Marketplace listings are the unified source of truth/);
   assert.doesNotMatch(service, /aiProductSearchService\.search/);
   assert.match(repo, /l\.status = 'published'/);
@@ -231,6 +213,8 @@ test("buyer AI assistant public copy is neutral catalog language", () => {
   assert.match(app, /Typing/);
   assert.match(app, /typing-dots/);
   assert.match(app, /Start New Conversation/);
+  assert.doesNotMatch(app, /comparisons|Compare these products|ai-compare-button|data-ai-select-listing|selectedListingIds/);
+  assert.doesNotMatch(service, /comparisonFromListings|selectedListingIds|Select no more than 4 listings to compare/);
   assert.match(schema, /Tell me what you want to buy and I will search and let u know/);
 });
 
@@ -277,15 +261,6 @@ test("buyer AI diagnostic command is registered", () => {
   assert.match(script, /Final results/);
 });
 
-test("buyer AI assistant supports mixed store and marketplace comparison", () => {
-  const comparison = assistant.comparisonFromListings([
-    { id: "p1", source: "store", source_label: "Store", title: "Store Phone", price_etb: 100, condition: "", category_name: "Phones", seller_name: "Habesha Hub", posted_at: "2026-07-01", attributes: [], description: "Store product" },
-    { id: "m1", source: "marketplace", source_label: "Marketplace", title: "Seller Phone", price_etb: 90, condition: "used", category_name: "Phones", seller_name: "Seller", posted_at: "2026-07-02", attributes: [], description: "Seller listing" }
-  ]);
-  assert.equal(comparison.listings[0].source, "store");
-  assert.equal(comparison.listings[1].source, "marketplace");
-});
-
 test("buyer AI assistant settings seed non-destructively and render only in web storefront/admin", () => {
   const schema = read("backend/models/schema.js");
   const admin = read("frontend/js/admin.js");
@@ -293,6 +268,7 @@ test("buyer AI assistant settings seed non-destructively and render only in web 
   assert.match(schema, /\["buyer_ai_assistant_enabled", "true"\]/);
   assert.match(schema, /\["buyer_ai_assistant_search_products", "true"\]/);
   assert.match(schema, /\["buyer_ai_assistant_search_marketplace", "true"\]/);
+  assert.doesNotMatch(schema, /Compare these products/);
   assert.match(schema, /ON CONFLICT \(key\) DO NOTHING/);
   assert.match(admin, /Buyer AI Shopping Assistant/);
   assert.match(admin, /buyer_ai_assistant_search_products/);

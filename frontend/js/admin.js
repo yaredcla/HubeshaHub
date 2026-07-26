@@ -871,7 +871,7 @@ const Admin = (() => {
           <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save Product</button><button class="btn secondary" data-clear type="button">Clear</button></div>
         </form>
       </div>
-      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Price</th><th>Category</th><th>Posted</th><th>Visible</th><th></th></tr></thead><tbody data-products></tbody></table></div>`;
+      <div class="panel table-wrap"><table><thead><tr><th>Image</th><th>Name</th><th>Price</th><th>Category</th><th>Posted</th><th>Stock</th><th>Visible</th><th></th></tr></thead><tbody data-products></tbody></table></div>`;
     renderProductRows(products);
     bindProductForm(products);
   }
@@ -880,8 +880,10 @@ const Admin = (() => {
     document.querySelector("[data-products]").innerHTML = rows.map((row) => `
       <tr>
         <td><img class="thumb" src="${row.images?.[0]?.url || ""}" alt=""></td>
-        <td>${row.name}<br><span class="muted">${row.variants?.length || 0} variants</span></td><td>${Number(row.price).toLocaleString()} ETB</td><td>${row.category_name || ""}</td><td>${postedDateHtml(row, "created_at")}</td><td>${row.is_visible ? "Yes" : "No"}</td>
-        <td class="actions"><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
+        <td>${esc(row.name)}<br><span class="muted">${row.variants?.length || 0} variants</span></td><td>${Number(row.price).toLocaleString()} ETB</td><td>${esc(row.category_name || "")}</td><td>${postedDateHtml(row, "created_at")}</td>
+        <td><select class="field" data-product-stock="${row.id}" aria-label="Stock status for ${esc(row.name)}"><option value="in_stock" ${row.stock_status === "in_stock" ? "selected" : ""}>In stock</option><option value="low_stock" ${row.stock_status === "low_stock" ? "selected" : ""}>Low stock</option><option value="out_of_stock" ${row.stock_status === "out_of_stock" ? "selected" : ""}>Out of stock</option></select></td>
+        <td><label><span><input type="checkbox" data-product-visible="${row.id}" ${row.is_visible ? "checked" : ""}> Visible</span></label></td>
+        <td class="actions"><button class="btn secondary" data-save-product-status="${row.id}">Save Status</button><button class="btn secondary" data-edit="${row.id}">Edit</button><button class="btn danger" data-delete="${row.id}">Delete</button></td>
       </tr>`).join("");
   }
 
@@ -928,6 +930,28 @@ const Admin = (() => {
             await request(`/api/admin/products/${button.dataset.delete}`, { method: "DELETE" });
             toast("Product deleted successfully.");
             setTimeout(() => location.reload(), 450);
+          });
+        });
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+    document.querySelectorAll("[data-save-product-status]").forEach((button) => button.onclick = async () => {
+      try {
+        await runOnce(`product-status-${button.dataset.saveProductStatus}`, async () => {
+          await withButtonLoading(button, "Updating...", async () => {
+            await request(`/api/admin/products/${button.dataset.saveProductStatus}/status`, {
+              method: "PATCH",
+              body: JSON.stringify({
+                stock_status: document.querySelector(`[data-product-stock="${button.dataset.saveProductStatus}"]`)?.value,
+                is_visible: document.querySelector(`[data-product-visible="${button.dataset.saveProductStatus}"]`)?.checked
+              })
+            });
+            toast("Product status updated.");
+            const freshRows = await request("/api/admin/products");
+            rows.splice(0, rows.length, ...freshRows);
+            renderProductRows(rows);
+            bindProductForm(rows);
           });
         });
       } catch (error) {
@@ -1370,7 +1394,17 @@ const Admin = (() => {
         admin?.role === "super_admin" ? request("/api/admin/categories") : Promise.resolve([])
       ]);
       const marketplaceCategories = categories.filter((category) => category.is_active && category.allow_seller_listings);
-      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> ${listingStatusLabel(listing)}</p><p><strong>Payment:</strong> ${listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid"}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Posted:</strong> ${postedDateHtml(listing, "published_at")}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status><option value="">Change listing status</option><option value="draft">Draft</option><option value="pending_review">Pending Review</option><option value="approved_for_payment">Awaiting Payment</option><option value="published">Published</option><option value="paused">Paused</option><option value="sold">Sold</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
+      const lifecycleOptions = [
+        ["draft", "Draft"],
+        ["pending_review", "Pending Review"],
+        ["approved_for_payment", "Awaiting Payment"],
+        ["published", "Published"],
+        ["paused", "Paused"],
+        ["sold", "Sold"],
+        ["rejected", "Rejected"],
+        ["expired", "Expired"]
+      ];
+      detail.innerHTML = `<div class="panel"><h2>${listing.title}</h2><p><strong>Seller:</strong> ${listing.seller_name} (${listing.seller_email})</p><p><strong>Status:</strong> <span class="status-pill ${listingStatusClass(listing)}">${listingStatusLabel(listing)}</span></p><p><strong>Payment:</strong> ${listing.payment_status === "pending" ? "Payment Processing" : listing.payment_status || "unpaid"}</p><p><strong>Category:</strong> ${listing.category_name}</p><p><strong>Posted:</strong> ${postedDateHtml(listing, "published_at")}</p><p><strong>Condition:</strong> ${listing.condition}</p><p><strong>Price:</strong> ${Number(listing.price_etb).toLocaleString()} ETB</p><p><strong>Stock:</strong> ${listing.stock_quantity}</p><p><strong>Location:</strong> ${listing.location}</p><p>${listing.description}</p><div class="grid">${(listing.images || []).map((image) => marketplaceListingImageCard(image, listing, admin)).join("") || `<div class="image-placeholder">No listing images uploaded yet.</div>`}</div>${listing.status === "pending_review" ? `<div class="actions"><button class="btn" data-approve="${listing.id}">Approve for Payment</button><button class="btn danger" data-reject="${listing.id}">Reject</button></div>` : ""}${admin?.role === "super_admin" ? `<div class="actions" style="margin-top:14px"><select class="field" data-super-status aria-label="Marketplace listing lifecycle status">${lifecycleOptions.map(([value, label]) => `<option value="${value}" ${listing.status === value ? "selected" : ""}>${label}</option>`).join("")}</select><button class="btn secondary" data-super-status-save="${listing.id}">Update Status</button><button class="btn danger" data-delete-listing="${listing.id}">Delete Listing</button></div>` : ""}</div>
       ${admin?.role === "super_admin" ? `<form class="panel" data-admin-listing-edit><h3>Edit Listing</h3><div class="grid"><label>Title<input class="field" name="title" required value="${listing.title || ""}"></label><label>Category<select class="field" name="category_id" required>${marketplaceCategories.map((category) => `<option value="${category.id}" ${category.id === listing.category_id ? "selected" : ""}>${category.name}</option>`).join("")}</select></label><label>Condition<select class="field" name="condition"><option value="new">New</option><option value="used">Used</option><option value="refurbished">Refurbished</option></select></label><label>Brand<input class="field" name="brand" value="${listing.brand || ""}"></label><label>Price ETB<input class="field" name="price_etb" type="number" step="0.01" required value="${listing.price_etb || ""}"></label><label>Stock<input class="field" name="stock_quantity" type="number" required value="${listing.stock_quantity ?? 0}"></label><label>Location<input class="field" name="location" required value="${listing.location || ""}"></label></div><label>Description<textarea class="field" name="description" required>${listing.description || ""}</textarea></label><button class="btn" type="submit">Save Listing</button></form>
       <div class="panel"><h3>Upload Listing Images</h3><input class="field" data-admin-listing-images type="file" accept="image/*" multiple><button class="btn secondary" data-admin-upload-listing-images type="button">Upload Images</button></div>` : ""}`;
       document.querySelector("[data-admin-listing-edit]")?.addEventListener("submit", async (event) => {

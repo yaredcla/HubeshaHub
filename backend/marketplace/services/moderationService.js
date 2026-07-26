@@ -150,10 +150,15 @@ async function moderateListing({ id, nextStatus, rejectionReason, admin }) {
     throw error;
   }
   const listing = await listingRepository.updateAdminListingStatus({ id, status: normalizedNextStatus, rejectionReason, adminId: admin.id, pendingOnly: !isSuperAdmin });
+  if (!listing) {
+    const error = new Error("Listing status could not be changed. Refresh the page and check the current lifecycle state.");
+    error.status = 409;
+    throw error;
+  }
   await auditService.recordAuditLog({
     actorType: admin.role === "super_admin" ? "super_admin" : "admin",
     actorId: admin.id,
-    action: normalizedNextStatus === "published" ? "listing_approved_published" : normalizedNextStatus === "approved_for_payment" ? "listing_approved_for_payment" : "listing_rejected",
+    action: normalizedNextStatus === "published" ? "listing_approved_published" : normalizedNextStatus === "approved_for_payment" ? "listing_approved_for_payment" : normalizedNextStatus === "rejected" ? "listing_rejected" : "marketplace_listing_status_changed",
     entityType: "marketplace_listing",
     entityId: id,
     metadata: { rejection_reason: rejectionReason || "" }

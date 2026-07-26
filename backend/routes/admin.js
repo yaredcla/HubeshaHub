@@ -587,6 +587,43 @@ router.post("/products", async (req, res, next) => {
   }
 });
 
+router.patch("/products/:id/status", async (req, res, next) => {
+  try {
+    const fields = [];
+    const params = [];
+
+    if (req.body.stock_status !== undefined) {
+      if (!stockStatuses.has(req.body.stock_status)) {
+        return res.status(400).json({ message: "Invalid stock status." });
+      }
+      params.push(req.body.stock_status);
+      fields.push(`stock_status = $${params.length}`);
+    }
+
+    if (req.body.is_visible !== undefined) {
+      params.push(bool(req.body.is_visible));
+      fields.push(`is_visible = $${params.length}`);
+    }
+
+    if (!fields.length) {
+      return res.status(400).json({ message: "Choose a product status or visibility value to update." });
+    }
+
+    params.push(req.params.id);
+    const { rows } = await query(
+      `UPDATE products
+       SET ${fields.join(", ")}, updated_at = NOW()
+       WHERE id = $${params.length}
+       RETURNING id, stock_status, is_visible, updated_at`,
+      params
+    );
+    if (!rows[0]) return res.status(404).json({ message: "Product not found." });
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.put("/products/:id", async (req, res, next) => {
   const client = await pool.connect();
   try {

@@ -1174,9 +1174,6 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
   40% { transform: translateY(-3px); opacity: 1; }
 }
-.ai-compare-button {
-  width: 100%;
-}
 .toast {
   position: fixed;
   right: 18px;
