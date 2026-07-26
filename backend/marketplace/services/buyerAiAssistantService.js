@@ -53,7 +53,7 @@ async function assistantSettings() {
   return {
     enabled: settings.buyer_ai_assistant_enabled !== "false",
     name: settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant",
-    welcome: settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search the Habesha Hub catalog.",
+    welcome: settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search and let u know.",
     prompts: parsePrompts(settings.buyer_ai_assistant_prompts),
     maxProducts: parsePositiveInteger(settings.buyer_ai_assistant_max_products, 6, 1, 12),
     searchProducts: settings.buyer_ai_assistant_search_products !== "false",
@@ -208,6 +208,8 @@ function detectBrandPreference(text = "") {
 function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, selectedCount = 0 }) {
   if (selectedCount > 1 || /\b(compare|comparison|versus|vs|show|find|search|available|options)\b/i.test(message)) return null;
   const fullText = userConversationText(conversation, message);
+  const priorUserTurns = (conversation || []).filter((item) => item.role === "user" && item.content).length;
+  const priorAssistantText = (conversation || []).filter((item) => item.role === "assistant").map((item) => item.content || "").join(" ");
   const category = intent.category || "";
   const terms = new Set(intent.searchTerms || []);
   const hasPrice = intent.minPrice !== null || intent.maxPrice !== null;
@@ -216,7 +218,7 @@ function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, 
   const gender = detectGenderPreference(fullText);
 
   if (!hasCategoryIntent(intent) && /\bgift\b/i.test(fullText)) return "Who is the gift for?";
-  if (!hasCategoryIntent(intent)) return "Sure, what kind of product are you looking for?";
+  if (!hasCategoryIntent(intent) && priorUserTurns === 0 && !/what kind of product are you looking for/i.test(priorAssistantText)) return "Sure, what kind of product are you looking for?";
   if (category === "phone" && !hasPrice) return "Sure, I can help with phones. What's your approximate budget?";
   if (category === "phone" && hasPrice && !hasBrand) return "Great. Do you prefer Samsung, Tecno, Xiaomi, iPhone, or are you open to any brand?";
   if (category === "phone" && hasPrice && hasBrand && !hasUse) return "Perfect. Do you mainly want it for photography, gaming, business, or everyday use?";

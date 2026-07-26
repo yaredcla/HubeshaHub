@@ -65,7 +65,7 @@ const settingDefaults = [
   ["support_header_message", "Call us with your Cart ID for support."],
   ["buyer_ai_assistant_enabled", "true"],
   ["buyer_ai_assistant_name", "Habesha Hub AI Shopping Assistant"],
-  ["buyer_ai_assistant_welcome", "Tell me what you want to buy and I will search the Habesha Hub catalog."],
+  ["buyer_ai_assistant_welcome", "Tell me what you want to buy and I will search and let u know."],
   ["buyer_ai_assistant_prompts", "[\"Find phones under 50,000 ETB\",\"Show laptops suitable for programming\",\"Compare these products\",\"Find a gift for a child\",\"Show recently posted electronics\"]"],
   ["buyer_ai_assistant_max_products", "6"],
   ["buyer_ai_assistant_search_products", "true"],

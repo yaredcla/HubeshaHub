@@ -904,7 +904,7 @@ function initBuyerAssistantWidget() {
       <div class="buyer-ai-head">
         <div>
           <strong>${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}</strong>
-          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search the Habesha Hub catalog.")}</small>
+          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search and let u know.")}</small>
         </div>
         <button type="button" data-ai-close aria-label="Close AI shopping assistant">Close</button>
       </div>
@@ -971,12 +971,12 @@ function renderBuyerAssistantMessages(loading = false) {
   if (!box) return;
   const messages = buyerAssistantState.messages.length
     ? buyerAssistantState.messages
-    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search the Habesha Hub catalog." }];
+    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search and let u know." }];
   box.innerHTML = messages.map((message) => `
     <article class="buyer-ai-message ${message.role === "user" ? "user" : "assistant"}">
       <p>${escapeHtml(message.content)}</p>
       ${Array.isArray(message.listings) && message.listings.length ? `<div class="buyer-ai-results">${message.listings.map(assistantListingCard).join("")}</div>` : ""}
-    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span class="spinner"></span><span>Searching available products...</span></div>` : "");
+    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span>Typing</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>` : "");
   box.scrollTop = box.scrollHeight;
   box.querySelectorAll("[data-ai-result-link]").forEach((link) => {
     link.addEventListener("click", () => assistantEvent("result_clicked", { listingId: link.dataset.aiResultLink }));

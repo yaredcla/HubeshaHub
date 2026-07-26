@@ -155,6 +155,14 @@ test("buyer AI assistant asks concise clarification questions and remembers prev
     ],
     intent: fullIntent
   }), null);
+  assert.equal(assistant.shouldAskClarifyingQuestion({
+    message: "beauty products",
+    conversation: [
+      { role: "user", content: "I want something nice" },
+      { role: "assistant", content: "Sure, what kind of product are you looking for?" }
+    ],
+    intent: assistant.rememberedIntent([{ role: "user", content: "I want something nice" }], "beauty products")
+  }), null);
 });
 
 test("buyer AI assistant public copy is neutral catalog language", () => {
@@ -162,9 +170,10 @@ test("buyer AI assistant public copy is neutral catalog language", () => {
   const app = read("frontend/js/app.js");
   const schema = read("backend/models/schema.js");
   assert.doesNotMatch(`${service}\n${app}\n${schema}`, /published marketplace listings|Searching published listings|Clear conversation/);
-  assert.match(app, /Searching available products/);
+  assert.match(app, /Typing/);
+  assert.match(app, /typing-dots/);
   assert.match(app, /Start New Conversation/);
-  assert.match(schema, /Habesha Hub catalog/);
+  assert.match(schema, /Tell me what you want to buy and I will search and let u know/);
 });
 
 test("buyer AI assistant preserves eligibility checks for store and marketplace sources", () => {
