@@ -904,7 +904,7 @@ function initBuyerAssistantWidget() {
       <div class="buyer-ai-head">
         <div>
           <strong>${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}</strong>
-          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search published marketplace listings.")}</small>
+          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search the Habesha Hub catalog.")}</small>
         </div>
         <button type="button" data-ai-close aria-label="Close AI shopping assistant">Close</button>
       </div>
@@ -915,7 +915,7 @@ function initBuyerAssistantWidget() {
         <input id="buyer-ai-input" class="field" name="message" maxlength="500" autocomplete="off" placeholder="Ask for products, comparisons, or advice">
         <button class="btn" type="submit">Send</button>
       </form>
-      <button class="buyer-ai-clear" type="button" data-ai-clear>Clear conversation</button>
+      <button class="buyer-ai-clear" type="button" data-ai-clear>Start New Conversation</button>
     </section>`;
   document.body.appendChild(root);
   renderBuyerAssistantMessages();
@@ -971,12 +971,12 @@ function renderBuyerAssistantMessages(loading = false) {
   if (!box) return;
   const messages = buyerAssistantState.messages.length
     ? buyerAssistantState.messages
-    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search published marketplace listings." }];
+    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search the Habesha Hub catalog." }];
   box.innerHTML = messages.map((message) => `
     <article class="buyer-ai-message ${message.role === "user" ? "user" : "assistant"}">
       <p>${escapeHtml(message.content)}</p>
       ${Array.isArray(message.listings) && message.listings.length ? `<div class="buyer-ai-results">${message.listings.map(assistantListingCard).join("")}</div>` : ""}
-    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span class="spinner"></span><span>Searching published listings...</span></div>` : "");
+    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span class="spinner"></span><span>Searching available products...</span></div>` : "");
   box.scrollTop = box.scrollHeight;
   box.querySelectorAll("[data-ai-result-link]").forEach((link) => {
     link.addEventListener("click", () => assistantEvent("result_clicked", { listingId: link.dataset.aiResultLink }));
@@ -1020,7 +1020,7 @@ async function submitBuyerAssistantMessage(event) {
       });
     } catch (error) {
       assistantEvent("assistant_error", { reason: "request_failed" });
-      buyerAssistantState.messages.push({ role: "assistant", content: "AI shopping assistant is not available right now. Please use marketplace search and try again later." });
+      buyerAssistantState.messages.push({ role: "assistant", content: "AI shopping assistant is not available right now. Please use product search and try again later." });
     } finally {
       renderBuyerAssistantMessages(false);
     }

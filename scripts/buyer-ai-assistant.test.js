@@ -46,11 +46,11 @@ test("buyer AI assistant route is public, rate limited, and mounted before listi
 test("buyer AI assistant uses existing search and public listing eligibility", () => {
   const service = read("backend/marketplace/services/buyerAiAssistantService.js");
   const repo = read("backend/marketplace/repositories/listingRepository.js");
-  assert.match(service, /aiProductSearchService\.search/);
   assert.match(service, /searchStoreProducts/);
   assert.match(service, /mergeRankResults/);
   assert.match(service, /listingService\.getPublishedListingsByIds/);
-  assert.match(service, /Gemini interprets and explains; PostgreSQL marketplace listings are the source of truth/);
+  assert.match(service, /PostgreSQL Store products and Marketplace listings are the unified source of truth/);
+  assert.doesNotMatch(service, /aiProductSearchService\.search/);
   assert.match(repo, /l\.status = 'published'/);
   assert.match(repo, /l\.deleted_at IS NULL/);
   assert.match(repo, /s\.seller_status = 'active'/);
@@ -60,7 +60,8 @@ test("buyer AI assistant uses existing search and public listing eligibility", (
 test("buyer AI assistant searches products, marketplace, and both sources", () => {
   const service = read("backend/marketplace/services/buyerAiAssistantService.js");
   assert.match(service, /settings\.searchProducts[\s\S]*searchStoreProducts/);
-  assert.match(service, /settings\.searchMarketplace[\s\S]*aiProductSearchService\.search/);
+  assert.match(service, /Promise\.all\(\[/);
+  assert.match(service, /settings\.searchMarketplace[\s\S]*searchMarketplaceListings/);
   assert.match(service, /source: "store"/);
   assert.match(service, /source: "marketplace"/);
   assert.match(service, /source_label: "Store"/);
@@ -126,6 +127,44 @@ test("buyer AI assistant implements staged retrieval and safe diagnostics", () =
   assert.match(service, /stage4_category/);
   assert.match(service, /retrieval diagnostics/);
   assert.doesNotMatch(service, /GEMINI_API_KEY.*console|apiKey.*console|Authorization.*console/);
+});
+
+test("buyer AI assistant asks concise clarification questions and remembers previous user preferences", () => {
+  const phoneIntent = assistant.rememberedIntent([{ role: "user", content: "I need a phone" }], "Around 40,000 birr");
+  assert.equal(phoneIntent.category, "phone");
+  assert.ok(phoneIntent.maxPrice >= 40000);
+  assert.equal(
+    assistant.shouldAskClarifyingQuestion({ message: "I need a phone", conversation: [{ role: "user", content: "I need a phone" }], intent: assistant.rememberedIntent([], "I need a phone") }),
+    "Sure, I can help with phones. What's your approximate budget?"
+  );
+  assert.match(
+    assistant.shouldAskClarifyingQuestion({ message: "Around 40,000 birr", conversation: [{ role: "user", content: "I need a phone" }], intent: phoneIntent }),
+    /Samsung, Tecno, Xiaomi, iPhone/
+  );
+  const fullIntent = assistant.rememberedIntent([
+    { role: "user", content: "I need a phone" },
+    { role: "user", content: "Around 40,000 birr" },
+    { role: "user", content: "Samsung" }
+  ], "Photography");
+  assert.equal(assistant.shouldAskClarifyingQuestion({
+    message: "Photography",
+    conversation: [
+      { role: "user", content: "I need a phone" },
+      { role: "user", content: "Around 40,000 birr" },
+      { role: "user", content: "Samsung" }
+    ],
+    intent: fullIntent
+  }), null);
+});
+
+test("buyer AI assistant public copy is neutral catalog language", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  const app = read("frontend/js/app.js");
+  const schema = read("backend/models/schema.js");
+  assert.doesNotMatch(`${service}\n${app}\n${schema}`, /published marketplace listings|Searching published listings|Clear conversation/);
+  assert.match(app, /Searching available products/);
+  assert.match(app, /Start New Conversation/);
+  assert.match(schema, /Habesha Hub catalog/);
 });
 
 test("buyer AI assistant preserves eligibility checks for store and marketplace sources", () => {
