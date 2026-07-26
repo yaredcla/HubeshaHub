@@ -1072,7 +1072,12 @@ async function submitBuyerAssistantMessage(event) {
       let listings = response.listings || [];
       let content = response.answer || "AI shopping assistant is not available yet.";
       if (!listings.length) {
-        listings = await assistantCatalogFallback(message);
+        const conversationQuery = buyerAssistantState.messages
+          .filter((item) => item.role === "user")
+          .slice(-4)
+          .map((item) => item.content)
+          .join(" ");
+        listings = await assistantCatalogFallback(conversationQuery || message);
         if (listings.length) {
           content = "I found these available products in the Habesha Hub catalog. Please open a card to check the details.";
         } else {

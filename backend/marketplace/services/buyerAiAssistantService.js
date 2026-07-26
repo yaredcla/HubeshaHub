@@ -134,6 +134,7 @@ function expandedTerms(query = "") {
 
 function parsePriceExpression(query = "") {
   const normalized = normalizeSearchText(query).replace(/(\d+)\s*k\b/g, (_, value) => `${Number(value) * 1000}`);
+  if (/^\d+(?:\.\d+)?$/.test(normalized)) return { minPrice: null, maxPrice: Number(normalized), priceMode: "conversation_budget" };
   const explicitMax = [
     /\b(?:under|below|less than|max(?:imum)?|budget)\s+(\d+(?:\.\d+)?)/i,
     /(?:\u1260\u1273\u127d|\u12e8\u121b\u12ed\u1260\u120d\u1325).{0,12}?(\d+(?:\.\d+)?)/i,
@@ -170,16 +171,34 @@ function localInterpretQuery(message = "") {
 }
 
 function userConversationText(conversation = [], message = "") {
-  const userMessages = (conversation || [])
-    .filter((item) => item.role === "user")
-    .map((item) => item.content)
-    .filter(Boolean);
+  const userMessages = [];
+  for (const item of conversation || []) {
+    if (item.role !== "user" || !item.content) continue;
+    if (userMessages[userMessages.length - 1] !== item.content) userMessages.push(item.content);
+  }
   if (message && userMessages[userMessages.length - 1] !== message) userMessages.push(message);
   return userMessages.join(" ");
 }
 
 function rememberedIntent(conversation = [], message = "") {
-  return localInterpretQuery(userConversationText(conversation, message));
+  const text = userConversationText(conversation, message);
+  const intent = localInterpretQuery(text);
+  const userMessages = [
+    ...(conversation || []).filter((item) => item.role === "user").map((item) => item.content || ""),
+    message || ""
+  ].filter(Boolean);
+  const numericBudget = [...userMessages].reverse().map((item) => normalizeSearchText(item)).find((item) => /^\d+(?:\.\d+)?$/.test(item));
+  if (numericBudget) {
+    intent.maxPrice = Number(numericBudget);
+    intent.minPrice = null;
+    intent.priceMode = "conversation_budget";
+  }
+  const brand = detectBrandPreference(text);
+  if (brand) {
+    intent.brand = brand;
+    intent.searchTerms = [...new Set([...(intent.searchTerms || []), brand])];
+  }
+  return intent;
 }
 
 function hasCategoryIntent(intent = {}) {
@@ -208,7 +227,7 @@ function detectBrandPreference(text = "") {
 function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, selectedCount = 0 }) {
   if (selectedCount > 1 || /\b(compare|comparison|versus|vs|show|find|search|available|options)\b/i.test(message)) return null;
   const fullText = userConversationText(conversation, message);
-  const priorUserTurns = (conversation || []).filter((item) => item.role === "user" && item.content).length;
+  const priorUserTurns = (conversation || []).filter((item) => item.role === "user" && item.content && item.content !== message).length;
   const priorAssistantText = (conversation || []).filter((item) => item.role === "assistant").map((item) => item.content || "").join(" ");
   const category = intent.category || "";
   const terms = new Set(intent.searchTerms || []);
@@ -219,7 +238,7 @@ function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, 
 
   if (!hasCategoryIntent(intent) && /\bgift\b/i.test(fullText)) return "Who is the gift for?";
   if (!hasCategoryIntent(intent) && priorUserTurns === 0 && !/what kind of product are you looking for/i.test(priorAssistantText)) return "Sure, what kind of product are you looking for?";
-  if (category === "phone" && !hasPrice) return "Sure, I can help with phones. What's your approximate budget?";
+  if (category === "phone" && !hasPrice) return /budget/i.test(priorAssistantText) ? null : "Sure, I can help with phones. What's your approximate budget?";
   if (category === "phone" && hasPrice && !hasBrand) return "Great. Do you prefer Samsung, Tecno, Xiaomi, iPhone, or are you open to any brand?";
   if (category === "phone" && hasPrice && hasBrand && !hasUse) return "Perfect. Do you mainly want it for photography, gaming, business, or everyday use?";
   if (category === "laptop" && !hasPrice) return "Sure. What's your approximate laptop budget?";
@@ -558,7 +577,7 @@ function retrievalStages(intent = {}) {
   const terms = intent.searchTerms || [];
   const category = intent.category || intent.subcategory || "";
   return [
-    { name: "stage1_hybrid", terms, category, keepCondition: true },
+    { name: "stage1_hybrid", terms, category: "", keepCondition: true },
     { name: "stage2_relaxed", terms, category: "", keepCondition: false },
     { name: "stage3_keyword", terms: terms.map((term) => term.length > 5 ? term.slice(0, -1) : term), category: "", keepCondition: false },
     { name: "stage4_category", terms: [], category, keepCondition: false }

@@ -140,6 +140,7 @@ test("buyer AI assistant ranks and limits only after both product sources are me
 test("buyer AI assistant implements staged retrieval and safe diagnostics", () => {
   const service = read("backend/marketplace/services/buyerAiAssistantService.js");
   assert.match(service, /stage1_hybrid/);
+  assert.match(service, /name: "stage1_hybrid", terms, category: ""/);
   assert.match(service, /stage2_relaxed/);
   assert.match(service, /stage3_keyword/);
   assert.match(service, /stage4_category/);
@@ -188,6 +189,29 @@ test("buyer AI assistant asks concise clarification questions and remembers prev
     assistant.shouldAskClarifyingQuestion({ message: "I need a phone", conversation: [], intent: assistant.rememberedIntent([], "I need a phone") }),
     "Sure, I can help with phones. What's your approximate budget?"
   );
+  const phoneBudgetConversation = [
+    { role: "user", content: "I need a phone" },
+    { role: "assistant", content: "Sure, I can help with phones. What's your approximate budget?" }
+  ];
+  const budgetIntent = assistant.rememberedIntent(phoneBudgetConversation, "40000");
+  assert.equal(budgetIntent.category, "phone");
+  assert.equal(budgetIntent.maxPrice, 40000);
+  assert.match(
+    assistant.shouldAskClarifyingQuestion({ message: "40000", conversation: phoneBudgetConversation, intent: budgetIntent }),
+    /Samsung, Tecno, Xiaomi, iPhone/
+  );
+  const samsungIntent = assistant.rememberedIntent([
+    ...phoneBudgetConversation,
+    { role: "user", content: "40000" },
+    { role: "assistant", content: "Great. Do you prefer Samsung, Tecno, Xiaomi, iPhone, or are you open to any brand?" }
+  ], "Samsung");
+  assert.equal(samsungIntent.category, "phone");
+  assert.equal(samsungIntent.maxPrice, 40000);
+  assert.equal(samsungIntent.brand, "samsung");
+  assert.doesNotMatch(
+    assistant.shouldAskClarifyingQuestion({ message: "Samsung", conversation: phoneBudgetConversation, intent: samsungIntent }) || "",
+    /budget/
+  );
   assert.equal(
     assistant.shouldAskClarifyingQuestion({ message: "beauty products", conversation: [], intent: assistant.rememberedIntent([], "beauty products") }),
     "Sure. Are you looking for perfume, skincare, soap, or makeup?"
@@ -219,6 +243,7 @@ test("buyer AI assistant widget falls back to normal catalog APIs when AI return
   assert.match(app, /\/api\/marketplace\/listings\?page=1&limit=8&search=/);
   assert.match(app, /beauty skin care soap perfume fragrance/);
   assert.match(app, /phone mobile smartphone/);
+  assert.match(app, /conversationQuery/);
   assert.match(app, /I found these available products in the Habesha Hub catalog/);
 });
 
