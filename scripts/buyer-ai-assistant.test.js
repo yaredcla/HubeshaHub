@@ -1,0 +1,74 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const assistant = require("../backend/marketplace/services/buyerAiAssistantService");
+
+test("buyer AI assistant validates public chat payload limits", () => {
+  const empty = assistant.validatePayload({ message: "" });
+  assert.equal(empty.fields.message, "Message must be at least 2 characters.");
+
+  const tooManySelected = assistant.validatePayload({
+    message: "compare these",
+    selectedListingIds: ["1", "2", "3", "4", "5"]
+  });
+  assert.match(tooManySelected.fields.selectedListingIds, /no more than 4/);
+
+  const longConversation = assistant.validatePayload({
+    message: "find shoes",
+    conversation: Array.from({ length: 13 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: "hello" }))
+  });
+  assert.match(longConversation.fields.conversation, /too long/);
+});
+
+test("buyer AI assistant comparison is grounded in provided listing summaries", () => {
+  const comparison = assistant.comparisonFromListings([
+    { id: "a", title: "Phone A", price_etb: 100, condition: "used", category_name: "Phones", seller_name: "Seller A", posted_at: "2026-07-01", attributes: [] },
+    { id: "b", title: "Phone B", price_etb: 200, condition: "new", category_name: "Phones", seller_name: "Seller B", posted_at: "2026-07-02", attributes: [{ name: "Storage", value: "128GB" }] }
+  ]);
+  assert.equal(comparison.listings.length, 2);
+  assert.equal(comparison.listings[0].missing_information.includes("Detailed attributes were not provided by the seller."), true);
+  assert.equal(comparison.listings[1].attributes[0].value, "128GB");
+});
+
+test("buyer AI assistant route is public, rate limited, and mounted before listing slug route", () => {
+  const routes = read("backend/marketplace/routes/public.js");
+  assert.match(routes, /buyerAiAssistantLimiter/);
+  assert.match(routes, /router\.get\("\/buyer\/ai-assistant\/status"/);
+  assert.match(routes, /router\.post\("\/buyer\/ai-assistant", buyerAiAssistantLimiter, publicController\.buyerAiAssistant\)/);
+  assert.ok(routes.indexOf('"/buyer/ai-assistant"') < routes.indexOf('"/listings/:slug"'));
+});
+
+test("buyer AI assistant uses existing search and public listing eligibility", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  const repo = read("backend/marketplace/repositories/listingRepository.js");
+  assert.match(service, /aiProductSearchService\.search/);
+  assert.match(service, /listingService\.getPublishedListingsByIds/);
+  assert.match(service, /Gemini interprets and explains; PostgreSQL marketplace listings are the source of truth/);
+  assert.match(repo, /l\.status = 'published'/);
+  assert.match(repo, /l\.deleted_at IS NULL/);
+  assert.match(repo, /s\.seller_status = 'active'/);
+  assert.match(repo, /c\.allow_seller_listings = TRUE/);
+});
+
+test("buyer AI assistant settings seed non-destructively and render only in web storefront/admin", () => {
+  const schema = read("backend/models/schema.js");
+  const admin = read("frontend/js/admin.js");
+  const app = read("frontend/js/app.js");
+  assert.match(schema, /\["buyer_ai_assistant_enabled", "true"\]/);
+  assert.match(schema, /ON CONFLICT \(key\) DO NOTHING/);
+  assert.match(admin, /Buyer AI Shopping Assistant/);
+  assert.match(app, /data-buyer-ai-assistant/);
+  assert.match(app, /buyerAssistantAllowedOnPage/);
+  assert.match(app, /page === "initCart"/);
+});
+
+test("Expo mobile app is not modified for buyer AI assistant", () => {
+  const mobileFiles = fs.existsSync(path.join(root, "mobile-app"))
+    ? fs.readdirSync(path.join(root, "mobile-app"), { recursive: true }).map(String).join("\n")
+    : "";
+  assert.doesNotMatch(mobileFiles, /buyer-ai-assistant|Buyer AI Shopping Assistant/);
+});

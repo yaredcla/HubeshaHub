@@ -86,7 +86,7 @@ async function listPublishedListings({ search, category, page, limit, offset }) 
 async function findPublishedListingBySlug(slug) {
   const { rows } = await query(
     `${publicListingSelect}
-     WHERE l.slug = $1
+     WHERE (l.slug = $1 OR l.id::text = $1)
        AND l.status = 'published'
        AND l.deleted_at IS NULL
        AND (l.expires_at IS NULL OR l.expires_at > NOW())
@@ -98,6 +98,26 @@ async function findPublishedListingBySlug(slug) {
     [slug]
   );
   return rows[0];
+}
+
+async function findPublishedListingsByIds(ids = []) {
+  const safeIds = [...new Set((ids || []).map(String).filter(Boolean))].slice(0, 8);
+  if (!safeIds.length) return [];
+  const { rows } = await query(
+    `${publicListingSelect}
+     WHERE l.id::text = ANY($1::text[])
+       AND l.status = 'published'
+       AND l.deleted_at IS NULL
+       AND (l.expires_at IS NULL OR l.expires_at > NOW())
+       AND s.deleted_at IS NULL
+       AND s.seller_status = 'active'
+       AND c.is_active = TRUE
+       AND c.allow_seller_listings = TRUE
+     GROUP BY l.id, c.name, c.slug, parent.id, parent.name, parent.slug, s.business_name, s.full_name, s.email`,
+    [safeIds]
+  );
+  const byId = new Map(rows.map((row) => [String(row.id), row]));
+  return safeIds.map((id) => byId.get(id)).filter(Boolean);
 }
 
 async function listAdminSellers() {
@@ -394,6 +414,7 @@ async function listFeePlans() {
 module.exports = {
   listPublishedListings,
   findPublishedListingBySlug,
+  findPublishedListingsByIds,
   listAdminSellers,
   listAdminListings,
   listSellerListings,

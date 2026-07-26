@@ -990,6 +990,162 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   font-weight: 900;
   margin-top: 6px;
 }
+.buyer-ai-assistant {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 95;
+  width: min(390px, calc(100vw - 36px));
+  pointer-events: none;
+}
+.buyer-ai-toggle,
+.buyer-ai-panel {
+  pointer-events: auto;
+}
+.buyer-ai-toggle {
+  float: right;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid rgba(226, 165, 26, 0.48);
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
+  color: white;
+  box-shadow: var(--shadow);
+  font-weight: 850;
+  cursor: pointer;
+}
+.buyer-ai-panel {
+  clear: both;
+  display: grid;
+  grid-template-rows: auto minmax(160px, 1fr) auto auto auto;
+  gap: 12px;
+  max-height: min(680px, calc(100vh - 96px));
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid rgba(15, 113, 56, 0.16);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: var(--shadow);
+}
+.buyer-ai-panel[hidden] { display: none; }
+.buyer-ai-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid var(--gold);
+}
+.buyer-ai-head strong,
+.buyer-ai-head small {
+  display: block;
+}
+.buyer-ai-head small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.buyer-ai-head button,
+.buyer-ai-clear {
+  border: 0;
+  background: transparent;
+  color: var(--brand-dark);
+  font-weight: 850;
+  cursor: pointer;
+}
+.buyer-ai-messages {
+  display: grid;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.buyer-ai-message {
+  max-width: 94%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f3f8f1;
+}
+.buyer-ai-message.user {
+  justify-self: end;
+  background: #fff7df;
+}
+.buyer-ai-message p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+.buyer-ai-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.buyer-ai-result-card {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.buyer-ai-result-card img,
+.buyer-ai-result-card .image-placeholder {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.buyer-ai-result-card strong,
+.buyer-ai-result-card small,
+.buyer-ai-result-card em {
+  display: block;
+}
+.buyer-ai-result-card strong {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.buyer-ai-result-card small,
+.buyer-ai-result-card em {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.buyer-ai-prompts {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.buyer-ai-prompts button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(15, 113, 56, 0.14);
+  border-radius: 999px;
+  background: #eef8f0;
+  color: var(--brand-dark);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.buyer-ai-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.buyer-ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+.ai-compare-button {
+  width: 100%;
+}
 .toast {
   position: fixed;
   right: 18px;
@@ -1357,6 +1513,14 @@ textarea.field { padding: 12px 13px; min-height: 100px; resize: vertical; }
   .card:hover { transform: none; }
   .footer-grid { grid-template-columns: 1fr; }
   .footer-links { justify-content: start; }
+  .buyer-ai-assistant {
+    right: 12px;
+    bottom: 12px;
+    width: min(370px, calc(100vw - 24px));
+  }
+  .buyer-ai-panel {
+    max-height: min(620px, calc(100vh - 72px));
+  }
 }
 
 @media (max-width: 640px) {

@@ -14,4 +14,8 @@ async function getPublishedListingBySlug(slug) {
   return listingRepository.findPublishedListingBySlug(slug);
 }
 
-module.exports = { getPublishedListings, getPublishedListingBySlug };
+async function getPublishedListingsByIds(ids) {
+  return listingRepository.findPublishedListingsByIds(ids);
+}
+
+module.exports = { getPublishedListings, getPublishedListingBySlug, getPublishedListingsByIds };

@@ -36,6 +36,7 @@ let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
 const productPreviewStore = new Map();
 const imagePreviewState = { images: [], index: 0, zoom: 1, title: "" };
+const buyerAssistantState = { initialized: false, open: false, messages: [], currentListingId: null, selectedListingIds: [] };
 const tutorialVideos = [
   {
     key: "how-to-order",
@@ -332,6 +333,7 @@ async function loadSite() {
     node.hidden = !truthySetting(s.support_header_visible, true) || !links;
   });
   renderFooter();
+  initBuyerAssistantWidget();
 }
 
 function setFavicon(url) {
@@ -725,6 +727,7 @@ function marketplaceCard(listing) {
           : hasVariants
           ? `<a class="btn" href="marketplace-listing.html?id=${escapeHtml(slug)}">Choose Options</a>`
           : `<button class="btn" data-add-marketplace="${escapeHtml(listing.id)}" type="button">Add to Cart</button>`}
+        <button class="btn secondary ai-compare-button" data-ai-select-listing="${escapeHtml(listing.id)}" type="button">Compare</button>
       </div>
     </article>`;
 }
@@ -804,6 +807,13 @@ function bindMarketplaceCards(listings) {
       openImagePreview(marketplaceImages(listing), 0, listing?.title || "Marketplace image");
     });
   });
+  document.querySelectorAll("[data-ai-select-listing]").forEach((button) => {
+    button.addEventListener("click", () => {
+      toggleAssistantListingSelection(button.dataset.aiSelectListing);
+      button.textContent = buyerAssistantState.selectedListingIds.includes(button.dataset.aiSelectListing) ? "Selected" : "Compare";
+      openBuyerAssistant();
+    });
+  });
 }
 
 function bindAddButtons(products) {
@@ -815,6 +825,179 @@ function bindAddButtons(products) {
         addProductToCart(product);
       });
     });
+  });
+}
+
+function parseAssistantPrompts(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    if (Array.isArray(parsed)) return parsed.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 6);
+  } catch {
+    // use defaults below
+  }
+  return [
+    "Find phones under 50,000 ETB",
+    "Show laptops suitable for programming",
+    "Compare these products",
+    "Find a gift for a child",
+    "Show recently posted electronics"
+  ];
+}
+
+function buyerAssistantAllowedOnPage() {
+  const page = document.body.dataset.storefrontPage || "";
+  const settings = siteState.settings || {};
+  if (page === "initCart" || page === "initContact" || page === "initLearn") return false;
+  if (page === "initHome") return truthySetting(settings.buyer_ai_assistant_show_home, true);
+  if (page === "initMarketplaceDetail" || page === "initProductDetail") return truthySetting(settings.buyer_ai_assistant_show_listing_pages, true);
+  if (["initMarketplace", "initProducts", "initCategories"].includes(page)) return truthySetting(settings.buyer_ai_assistant_show_search_pages, true);
+  return false;
+}
+
+function assistantEvent(name, detail = {}) {
+  const safeDetail = { ...detail };
+  delete safeDetail.message;
+  document.dispatchEvent(new CustomEvent("habesha:buyer-assistant", { detail: { name, ...safeDetail } }));
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+    console.info("Buyer assistant event", { name, ...safeDetail });
+  }
+}
+
+function initBuyerAssistantWidget() {
+  if (buyerAssistantState.initialized || !buyerAssistantAllowedOnPage()) return;
+  const settings = siteState.settings || {};
+  if (!truthySetting(settings.buyer_ai_assistant_enabled, true)) return;
+  buyerAssistantState.initialized = true;
+  const prompts = parseAssistantPrompts(settings.buyer_ai_assistant_prompts);
+  const root = document.createElement("aside");
+  root.className = "buyer-ai-assistant";
+  root.setAttribute("data-buyer-ai-assistant", "");
+  root.innerHTML = `
+    <button class="buyer-ai-toggle" data-ai-toggle type="button" aria-expanded="false" aria-controls="buyer-ai-panel">AI Shopping Help</button>
+    <section class="buyer-ai-panel" id="buyer-ai-panel" data-ai-panel hidden aria-label="${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}">
+      <div class="buyer-ai-head">
+        <div>
+          <strong>${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}</strong>
+          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search published marketplace listings.")}</small>
+        </div>
+        <button type="button" data-ai-close aria-label="Close AI shopping assistant">Close</button>
+      </div>
+      <div class="buyer-ai-messages" data-ai-messages role="log" aria-live="polite"></div>
+      <div class="buyer-ai-prompts" data-ai-prompts>${prompts.map((prompt) => `<button type="button" data-ai-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join("")}</div>
+      <form class="buyer-ai-form" data-ai-form>
+        <label class="sr-only" for="buyer-ai-input">Ask the AI shopping assistant</label>
+        <input id="buyer-ai-input" class="field" name="message" maxlength="500" autocomplete="off" placeholder="Ask for products, comparisons, or advice">
+        <button class="btn" type="submit">Send</button>
+      </form>
+      <button class="buyer-ai-clear" type="button" data-ai-clear>Clear conversation</button>
+    </section>`;
+  document.body.appendChild(root);
+  renderBuyerAssistantMessages();
+  root.querySelector("[data-ai-toggle]").addEventListener("click", openBuyerAssistant);
+  root.querySelector("[data-ai-close]").addEventListener("click", closeBuyerAssistant);
+  root.querySelector("[data-ai-clear]").addEventListener("click", () => {
+    buyerAssistantState.messages = [];
+    buyerAssistantState.selectedListingIds = [];
+    renderBuyerAssistantMessages();
+  });
+  root.querySelectorAll("[data-ai-prompt]").forEach((button) => {
+    button.addEventListener("click", () => {
+      root.querySelector("[name='message']").value = button.dataset.aiPrompt;
+      root.querySelector("[data-ai-form]").requestSubmit();
+    });
+  });
+  root.querySelector("[data-ai-form]").addEventListener("submit", submitBuyerAssistantMessage);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeBuyerAssistant();
+  });
+}
+
+function openBuyerAssistant() {
+  const root = document.querySelector("[data-buyer-ai-assistant]");
+  if (!root) return;
+  const panel = root.querySelector("[data-ai-panel]");
+  const toggle = root.querySelector("[data-ai-toggle]");
+  panel.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  buyerAssistantState.open = true;
+  assistantEvent("assistant_opened");
+  setTimeout(() => root.querySelector("[name='message']")?.focus(), 0);
+}
+
+function closeBuyerAssistant() {
+  const root = document.querySelector("[data-buyer-ai-assistant]");
+  if (!root) return;
+  root.querySelector("[data-ai-panel]").hidden = true;
+  root.querySelector("[data-ai-toggle]").setAttribute("aria-expanded", "false");
+  buyerAssistantState.open = false;
+}
+
+function toggleAssistantListingSelection(listingId) {
+  if (!listingId) return;
+  const exists = buyerAssistantState.selectedListingIds.includes(listingId);
+  buyerAssistantState.selectedListingIds = exists
+    ? buyerAssistantState.selectedListingIds.filter((id) => id !== listingId)
+    : [...buyerAssistantState.selectedListingIds, listingId].slice(-4);
+}
+
+function renderBuyerAssistantMessages(loading = false) {
+  const box = document.querySelector("[data-ai-messages]");
+  if (!box) return;
+  const messages = buyerAssistantState.messages.length
+    ? buyerAssistantState.messages
+    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search published marketplace listings." }];
+  box.innerHTML = messages.map((message) => `
+    <article class="buyer-ai-message ${message.role === "user" ? "user" : "assistant"}">
+      <p>${escapeHtml(message.content)}</p>
+      ${Array.isArray(message.listings) && message.listings.length ? `<div class="buyer-ai-results">${message.listings.map(assistantListingCard).join("")}</div>` : ""}
+    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span class="spinner"></span><span>Searching published listings...</span></div>` : "");
+  box.scrollTop = box.scrollHeight;
+  box.querySelectorAll("[data-ai-result-link]").forEach((link) => {
+    link.addEventListener("click", () => assistantEvent("result_clicked", { listingId: link.dataset.aiResultLink }));
+  });
+}
+
+function assistantListingCard(listing = {}) {
+  return `
+    <a class="buyer-ai-result-card" href="${escapeHtml(listing.url || "#")}" data-ai-result-link="${escapeHtml(listing.id || "")}">
+      ${listing.image_url ? `<img src="${escapeHtml(listing.image_url)}" alt="${escapeHtml(listing.title || "Marketplace listing")}" loading="lazy">` : `<span class="image-placeholder">No image</span>`}
+      <span><strong>${escapeHtml(listing.title || "Marketplace listing")}</strong><small>${money(listing.price_etb)}${listing.condition ? ` | ${escapeHtml(listing.condition)}` : ""}</small>${listing.reason ? `<em>${escapeHtml(listing.reason)}</em>` : ""}</span>
+    </a>`;
+}
+
+async function submitBuyerAssistantMessage(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = form.elements.message;
+  const message = String(input.value || "").trim();
+  if (!message) return;
+  const button = form.querySelector("button[type='submit']");
+  input.value = "";
+  buyerAssistantState.messages.push({ role: "user", content: message });
+  renderBuyerAssistantMessages(true);
+  assistantEvent("message_submitted");
+  await withButtonLoading(button, "Sending...", async () => {
+    try {
+      const response = await api.post("/api/marketplace/buyer/ai-assistant", {
+        message,
+        conversation: buyerAssistantState.messages.slice(-8).map((item) => ({ role: item.role, content: item.content })),
+        currentListingId: buyerAssistantState.currentListingId,
+        selectedListingIds: buyerAssistantState.selectedListingIds
+      });
+      if (!response.ok && !response.listings?.length) assistantEvent("assistant_error", { reason: "disabled_or_empty" });
+      if (response.comparison) assistantEvent("comparison_requested");
+      if (!response.listings?.length) assistantEvent("no_results");
+      buyerAssistantState.messages.push({
+        role: "assistant",
+        content: response.answer || "AI shopping assistant is not available yet.",
+        listings: response.listings || []
+      });
+    } catch (error) {
+      assistantEvent("assistant_error", { reason: "request_failed" });
+      buyerAssistantState.messages.push({ role: "assistant", content: "AI shopping assistant is not available right now. Please use marketplace search and try again later." });
+    } finally {
+      renderBuyerAssistantMessages(false);
+    }
   });
 }
 
@@ -1193,6 +1376,7 @@ async function initMarketplaceDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const listing = await api.get(`/api/marketplace/listings/${encodeURIComponent(id)}`);
+  buyerAssistantState.currentListingId = listing.id || id;
   const images = marketplaceImages(listing);
   const listingUrl = publicPageUrl();
   const listingDescription = listing.description || `Marketplace listing on Habesha Hub in Ethiopia.`;
@@ -1313,6 +1497,7 @@ async function initProductDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const product = await api.get(`/api/products/${id}`);
+  buyerAssistantState.currentListingId = null;
   const images = getProductImages(product);
   const productUrl = publicPageUrl();
   const productDescription = product.description || `${product.name} available on Habesha Hub in Ethiopia.`;
