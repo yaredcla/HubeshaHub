@@ -195,6 +195,16 @@ test("buyer AI assistant public copy is neutral catalog language", () => {
   assert.match(schema, /Tell me what you want to buy and I will search and let u know/);
 });
 
+test("buyer AI assistant widget falls back to normal catalog APIs when AI returns no cards", () => {
+  const app = read("frontend/js/app.js");
+  assert.match(app, /function productToAssistantItem/);
+  assert.match(app, /function marketplaceToAssistantItem/);
+  assert.match(app, /async function assistantCatalogFallback/);
+  assert.match(app, /\/api\/products\?page=1&limit=8&search=/);
+  assert.match(app, /\/api\/marketplace\/listings\?page=1&limit=8&search=/);
+  assert.match(app, /I found these available products in the Habesha Hub catalog/);
+});
+
 test("buyer AI assistant rewrites marketplace-only no-result wording to catalog wording", () => {
   const answer = assistant.normalizeAssistantAnswer("I couldn't find this perfume in our current marketplace listings.");
   assert.equal(answer.includes("marketplace listings"), false);

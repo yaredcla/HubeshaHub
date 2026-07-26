@@ -991,6 +991,55 @@ function assistantListingCard(listing = {}) {
     </a>`;
 }
 
+function productToAssistantItem(product = {}) {
+  const image = Array.isArray(product.images) ? product.images[0]?.url : "";
+  return {
+    id: product.id,
+    source: "store",
+    source_label: "Store",
+    title: product.name,
+    price_etb: product.price,
+    seller_name: "Habesha Hub",
+    condition: "",
+    image_url: image || "",
+    url: `/product.html?id=${encodeURIComponent(product.slug || product.id)}`,
+    reason: product.category_name ? `Matches ${product.category_name}.` : "Available in the Habesha Hub store."
+  };
+}
+
+function marketplaceToAssistantItem(listing = {}) {
+  const images = marketplaceImages(listing);
+  return {
+    id: listing.id,
+    source: "marketplace",
+    source_label: "Marketplace",
+    title: listing.title,
+    price_etb: listing.price_etb,
+    seller_name: listing.seller_name || listing.business_name || "Marketplace seller",
+    condition: listing.condition || "",
+    image_url: images[0]?.url || "",
+    url: `/marketplace-listing.html?id=${encodeURIComponent(listing.slug || listing.id)}`,
+    reason: listing.category_name ? `Matches ${listing.category_name}.` : "Available from a seller."
+  };
+}
+
+async function assistantCatalogFallback(message) {
+  const query = encodeURIComponent(message);
+  try {
+    const [products, marketplace] = await Promise.all([
+      api.get(`/api/products?page=1&limit=8&search=${query}`).catch(() => ({ items: [] })),
+      api.get(`/api/marketplace/listings?page=1&limit=8&search=${query}`).catch(() => ({ items: [] }))
+    ]);
+    const items = [
+      ...(products.items || []).map(productToAssistantItem),
+      ...(marketplace.items || []).map(marketplaceToAssistantItem)
+    ];
+    return items.slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 async function submitBuyerAssistantMessage(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1012,11 +1061,20 @@ async function submitBuyerAssistantMessage(event) {
       });
       if (!response.ok && !response.listings?.length) assistantEvent("assistant_error", { reason: "disabled_or_empty" });
       if (response.comparison) assistantEvent("comparison_requested");
-      if (!response.listings?.length) assistantEvent("no_results");
+      let listings = response.listings || [];
+      let content = response.answer || "AI shopping assistant is not available yet.";
+      if (!listings.length) {
+        listings = await assistantCatalogFallback(message);
+        if (listings.length) {
+          content = "I found these available products in the Habesha Hub catalog. Please open a card to check the details.";
+        } else {
+          assistantEvent("no_results");
+        }
+      }
       buyerAssistantState.messages.push({
         role: "assistant",
-        content: response.answer || "AI shopping assistant is not available yet.",
-        listings: response.listings || []
+        content,
+        listings
       });
     } catch (error) {
       assistantEvent("assistant_error", { reason: "request_failed" });
