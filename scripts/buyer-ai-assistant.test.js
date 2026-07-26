@@ -170,10 +170,17 @@ test("buyer AI assistant public copy is neutral catalog language", () => {
   const app = read("frontend/js/app.js");
   const schema = read("backend/models/schema.js");
   assert.doesNotMatch(`${service}\n${app}\n${schema}`, /published marketplace listings|Searching published listings|Clear conversation/);
+  assert.match(service, /catalogItems/);
   assert.match(app, /Typing/);
   assert.match(app, /typing-dots/);
   assert.match(app, /Start New Conversation/);
   assert.match(schema, /Tell me what you want to buy and I will search and let u know/);
+});
+
+test("buyer AI assistant rewrites marketplace-only no-result wording to catalog wording", () => {
+  const answer = assistant.normalizeAssistantAnswer("I couldn't find this perfume in our current marketplace listings.");
+  assert.equal(answer.includes("marketplace listings"), false);
+  assert.match(answer, /current Habesha Hub catalog/);
 });
 
 test("buyer AI assistant preserves eligibility checks for store and marketplace sources", () => {
