@@ -37,7 +37,6 @@ let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
 const productPreviewStore = new Map();
 const imagePreviewState = { images: [], index: 0, zoom: 1, title: "" };
-const buyerAssistantState = { initialized: false, open: false, messages: [], currentListingId: null };
 const tutorialVideos = [
   {
     key: "how-to-order",
@@ -359,7 +358,6 @@ async function loadSite() {
     node.hidden = !truthySetting(s.support_header_visible, true) || !links;
   });
   renderFooter();
-  initBuyerAssistantWidget();
 }
 
 function setFavicon(url) {
@@ -846,239 +844,6 @@ function bindAddButtons(products) {
   });
 }
 
-function parseAssistantPrompts(value) {
-  try {
-    const parsed = JSON.parse(value || "[]");
-    if (Array.isArray(parsed)) return parsed.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 6);
-  } catch {
-    // use defaults below
-  }
-  return [
-    "Find phones under 50,000 ETB",
-    "Show laptops suitable for programming",
-    "Find a gift for a child",
-    "Show recently posted electronics",
-    "Help me choose a good product"
-  ];
-}
-
-function buyerAssistantAllowedOnPage() {
-  const page = document.body.dataset.storefrontPage || "";
-  const settings = siteState.settings || {};
-  if (page === "initCart" || page === "initContact" || page === "initLearn") return false;
-  if (page === "initHome") return truthySetting(settings.buyer_ai_assistant_show_home, true);
-  if (page === "initMarketplaceDetail" || page === "initProductDetail") return truthySetting(settings.buyer_ai_assistant_show_listing_pages, true);
-  if (["initMarketplace", "initProducts", "initCategories"].includes(page)) return truthySetting(settings.buyer_ai_assistant_show_search_pages, true);
-  return false;
-}
-
-function assistantEvent(name, detail = {}) {
-  const safeDetail = { ...detail };
-  delete safeDetail.message;
-  document.dispatchEvent(new CustomEvent("habesha:buyer-assistant", { detail: { name, ...safeDetail } }));
-  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
-    console.info("Buyer assistant event", { name, ...safeDetail });
-  }
-}
-
-function initBuyerAssistantWidget() {
-  if (buyerAssistantState.initialized || !buyerAssistantAllowedOnPage()) return;
-  const settings = siteState.settings || {};
-  if (!truthySetting(settings.buyer_ai_assistant_enabled, true)) return;
-  buyerAssistantState.initialized = true;
-  const prompts = parseAssistantPrompts(settings.buyer_ai_assistant_prompts);
-  const root = document.createElement("aside");
-  root.className = "buyer-ai-assistant";
-  root.setAttribute("data-buyer-ai-assistant", "");
-  root.innerHTML = `
-    <button class="buyer-ai-toggle" data-ai-toggle type="button" aria-expanded="false" aria-controls="buyer-ai-panel">AI Shopping Help</button>
-    <section class="buyer-ai-panel" id="buyer-ai-panel" data-ai-panel hidden aria-label="${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}">
-      <div class="buyer-ai-head">
-        <div>
-          <strong>${escapeHtml(settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant")}</strong>
-          <small>${escapeHtml(settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search and let u know.")}</small>
-        </div>
-        <button type="button" data-ai-close aria-label="Close AI shopping assistant">Close</button>
-      </div>
-      <div class="buyer-ai-messages" data-ai-messages role="log" aria-live="polite"></div>
-      <div class="buyer-ai-prompts" data-ai-prompts>${prompts.map((prompt) => `<button type="button" data-ai-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join("")}</div>
-      <form class="buyer-ai-form" data-ai-form>
-        <label class="sr-only" for="buyer-ai-input">Ask the AI shopping assistant</label>
-        <input id="buyer-ai-input" class="field" name="message" maxlength="500" autocomplete="off" placeholder="Ask what to buy, your budget, or what you need help choosing">
-        <button class="btn" type="submit">Send</button>
-      </form>
-      <button class="buyer-ai-clear" type="button" data-ai-clear>Start New Conversation</button>
-    </section>`;
-  document.body.appendChild(root);
-  renderBuyerAssistantMessages();
-  root.querySelector("[data-ai-toggle]").addEventListener("click", openBuyerAssistant);
-  root.querySelector("[data-ai-close]").addEventListener("click", closeBuyerAssistant);
-  root.querySelector("[data-ai-clear]").addEventListener("click", () => {
-    buyerAssistantState.messages = [];
-    renderBuyerAssistantMessages();
-  });
-  root.querySelectorAll("[data-ai-prompt]").forEach((button) => {
-    button.addEventListener("click", () => {
-      root.querySelector("[name='message']").value = button.dataset.aiPrompt;
-      root.querySelector("[data-ai-form]").requestSubmit();
-    });
-  });
-  root.querySelector("[data-ai-form]").addEventListener("submit", submitBuyerAssistantMessage);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeBuyerAssistant();
-  });
-}
-
-function openBuyerAssistant() {
-  const root = document.querySelector("[data-buyer-ai-assistant]");
-  if (!root) return;
-  const panel = root.querySelector("[data-ai-panel]");
-  const toggle = root.querySelector("[data-ai-toggle]");
-  panel.hidden = false;
-  toggle.setAttribute("aria-expanded", "true");
-  buyerAssistantState.open = true;
-  assistantEvent("assistant_opened");
-  setTimeout(() => root.querySelector("[name='message']")?.focus(), 0);
-}
-
-function closeBuyerAssistant() {
-  const root = document.querySelector("[data-buyer-ai-assistant]");
-  if (!root) return;
-  root.querySelector("[data-ai-panel]").hidden = true;
-  root.querySelector("[data-ai-toggle]").setAttribute("aria-expanded", "false");
-  buyerAssistantState.open = false;
-}
-
-function renderBuyerAssistantMessages(loading = false) {
-  const box = document.querySelector("[data-ai-messages]");
-  if (!box) return;
-  const messages = buyerAssistantState.messages.length
-    ? buyerAssistantState.messages
-    : [{ role: "assistant", content: siteState.settings?.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search and let u know." }];
-  box.innerHTML = messages.map((message) => `
-    <article class="buyer-ai-message ${message.role === "user" ? "user" : "assistant"}">
-      <p>${escapeHtml(message.content)}</p>
-      ${Array.isArray(message.listings) && message.listings.length ? `<div class="buyer-ai-results">${message.listings.map(assistantListingCard).join("")}</div>` : ""}
-    </article>`).join("") + (loading ? `<div class="buyer-ai-loading"><span>Typing</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>` : "");
-  box.scrollTop = box.scrollHeight;
-  box.querySelectorAll("[data-ai-result-link]").forEach((link) => {
-    link.addEventListener("click", () => assistantEvent("result_clicked", { listingId: link.dataset.aiResultLink }));
-  });
-}
-
-function assistantListingCard(listing = {}) {
-  return `
-    <a class="buyer-ai-result-card" href="${escapeHtml(listing.url || "#")}" data-ai-result-link="${escapeHtml(listing.id || "")}">
-      ${listing.image_url ? `<img src="${escapeHtml(listing.image_url)}" alt="${escapeHtml(listing.title || "Marketplace listing")}" loading="lazy">` : `<span class="image-placeholder">No image</span>`}
-      <span><b class="source-badge">${escapeHtml(listing.source_label || (listing.source === "store" ? "Store" : "Marketplace"))}</b><strong>${escapeHtml(listing.title || "Marketplace listing")}</strong><small>${money(listing.price_etb)}${listing.seller_name ? ` | ${escapeHtml(listing.seller_name)}` : ""}${listing.condition ? ` | ${escapeHtml(listing.condition)}` : ""}</small>${listing.reason ? `<em>${escapeHtml(listing.reason)}</em>` : ""}</span>
-    </a>`;
-}
-
-function productToAssistantItem(product = {}) {
-  const image = Array.isArray(product.images) ? product.images[0]?.url : "";
-  return {
-    id: product.id,
-    source: "store",
-    source_label: "Store",
-    title: product.name,
-    price_etb: product.price,
-    seller_name: "Habesha Hub",
-    condition: "",
-    image_url: image || "",
-    url: `/product.html?id=${encodeURIComponent(product.slug || product.id)}`,
-    reason: product.category_name ? `Matches ${product.category_name}.` : "Available in the Habesha Hub store."
-  };
-}
-
-function marketplaceToAssistantItem(listing = {}) {
-  const images = marketplaceImages(listing);
-  return {
-    id: listing.id,
-    source: "marketplace",
-    source_label: "Marketplace",
-    title: listing.title,
-    price_etb: listing.price_etb,
-    seller_name: listing.seller_name || listing.business_name || "Marketplace seller",
-    condition: listing.condition || "",
-    image_url: images[0]?.url || "",
-    url: `/marketplace-listing.html?id=${encodeURIComponent(listing.slug || listing.id)}`,
-    reason: listing.category_name ? `Matches ${listing.category_name}.` : "Available from a seller."
-  };
-}
-
-async function assistantCatalogFallback(message) {
-  const normalized = String(message || "").toLowerCase();
-  const fallbackQuery = /\bbeauty|skin ?care|skincare|soap|perfume|fragrance|cosmetic|makeup|cream|lotion\b/i.test(normalized)
-    ? "beauty skin care soap perfume fragrance"
-    : /\bphone|mobile|smartphone|ስልክ\b/i.test(normalized)
-      ? "phone mobile smartphone"
-      : /\bshoe|shoes|sneaker|footwear\b/i.test(normalized)
-        ? "shoe shoes sneaker"
-        : message;
-  const query = encodeURIComponent(fallbackQuery);
-  try {
-    const [products, marketplace] = await Promise.all([
-      api.get(`/api/products?page=1&limit=8&search=${query}`).catch(() => ({ items: [] })),
-      api.get(`/api/marketplace/listings?page=1&limit=8&search=${query}`).catch(() => ({ items: [] }))
-    ]);
-    const items = [
-      ...(products.items || []).map(productToAssistantItem),
-      ...(marketplace.items || []).map(marketplaceToAssistantItem)
-    ];
-    return items.slice(0, 6);
-  } catch {
-    return [];
-  }
-}
-
-async function submitBuyerAssistantMessage(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const input = form.elements.message;
-  const message = String(input.value || "").trim();
-  if (!message) return;
-  const button = form.querySelector("button[type='submit']");
-  input.value = "";
-  buyerAssistantState.messages.push({ role: "user", content: message });
-  renderBuyerAssistantMessages(true);
-  assistantEvent("message_submitted");
-  await withButtonLoading(button, "Sending...", async () => {
-    try {
-      const response = await api.post("/api/marketplace/buyer/ai-assistant", {
-        message,
-        conversation: buyerAssistantState.messages.slice(-8).map((item) => ({ role: item.role, content: item.content })),
-        currentListingId: buyerAssistantState.currentListingId
-      });
-      if (!response.ok && !response.listings?.length) assistantEvent("assistant_error", { reason: "disabled_or_empty" });
-      let listings = response.listings || [];
-      let content = response.answer || "AI shopping assistant is not available yet.";
-      if (!listings.length) {
-        const conversationQuery = buyerAssistantState.messages
-          .filter((item) => item.role === "user")
-          .slice(-4)
-          .map((item) => item.content)
-          .join(" ");
-        listings = await assistantCatalogFallback(conversationQuery || message);
-        if (listings.length) {
-          content = "I found these available products in the Habesha Hub catalog. Please open a card to check the details.";
-        } else {
-          assistantEvent("no_results");
-        }
-      }
-      buyerAssistantState.messages.push({
-        role: "assistant",
-        content,
-        listings
-      });
-    } catch (error) {
-      assistantEvent("assistant_error", { reason: "request_failed" });
-      buyerAssistantState.messages.push({ role: "assistant", content: "AI shopping assistant is not available right now. Please use product search and try again later." });
-    } finally {
-      renderBuyerAssistantMessages(false);
-    }
-  });
-}
-
 async function initHome() {
   setupNav("home");
   await loadSite();
@@ -1460,7 +1225,6 @@ async function initMarketplaceDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const listing = await api.get(`/api/marketplace/listings/${encodeURIComponent(id)}`);
-  buyerAssistantState.currentListingId = listing.id || id;
   const images = marketplaceImages(listing);
   const listingUrl = publicPageUrl();
   const listingDescription = listing.description || `Marketplace listing on Habesha Hub in Ethiopia.`;
@@ -1581,7 +1345,6 @@ async function initProductDetail() {
   await loadSite();
   const id = new URLSearchParams(location.search).get("id");
   const product = await api.get(`/api/products/${id}`);
-  buyerAssistantState.currentListingId = null;
   const images = getProductImages(product);
   const productUrl = publicPageUrl();
   const productDescription = product.description || `${product.name} available on Habesha Hub in Ethiopia.`;

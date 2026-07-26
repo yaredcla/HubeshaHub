@@ -1,7 +1,6 @@
 const categoryService = require("../services/categoryService");
 const listingService = require("../services/listingService");
 const aiProductSearchService = require("../services/aiProductSearchService");
-const buyerAiAssistantService = require("../services/buyerAiAssistantService");
 
 async function listCategories(req, res, next) {
   try {
@@ -45,20 +44,4 @@ async function aiSearch(req, res, next) {
   }
 }
 
-async function buyerAiAssistantStatus(req, res, next) {
-  try {
-    res.json(await buyerAiAssistantService.status());
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function buyerAiAssistant(req, res, next) {
-  try {
-    res.json(await buyerAiAssistantService.chat(req.body));
-  } catch (error) {
-    next(error);
-  }
-}
-
-module.exports = { listCategories, listListings, getListing, aiSearchStatus, aiSearch, buyerAiAssistantStatus, buyerAiAssistant };
+module.exports = { listCategories, listListings, getListing, aiSearchStatus, aiSearch };

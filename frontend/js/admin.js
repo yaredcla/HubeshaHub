@@ -1092,18 +1092,6 @@ const Admin = (() => {
       "home_trust_3_number", "home_trust_3_title", "home_trust_3_description", "home_trust_3_visible", "home_trust_3_order",
       "support_header_visible", "support_header_message"
     ];
-    const buyerAssistantFields = [
-      "buyer_ai_assistant_enabled",
-      "buyer_ai_assistant_name",
-      "buyer_ai_assistant_welcome",
-      "buyer_ai_assistant_prompts",
-      "buyer_ai_assistant_max_products",
-      "buyer_ai_assistant_search_products",
-      "buyer_ai_assistant_search_marketplace",
-      "buyer_ai_assistant_show_home",
-      "buyer_ai_assistant_show_listing_pages",
-      "buyer_ai_assistant_show_search_pages"
-    ];
     const tutorialVideoGroups = [
       ["how_to_order", "How to Order"],
       ["how_to_sell", "How to Sell on Habesha Hub"],
@@ -1131,11 +1119,6 @@ const Admin = (() => {
             <h2>Homepage</h2>
             <p class="muted">Hero and promotional banner controls are deprecated. The homepage now starts with compact search, categories, products, and marketplace listings.</p>
             <div class="grid" style="margin-top:14px">${homepageFields.map(settingInput).join("")}</div>
-          </div>
-          <div class="panel" style="margin-top:14px">
-            <h2>Buyer AI Shopping Assistant</h2>
-            <p class="muted">Gemini may interpret and explain, but published marketplace listings remain the source of truth. Suggested prompts must be a JSON array of short strings.</p>
-            <div class="grid" style="margin-top:14px">${buyerAssistantFields.map(settingInput).join("")}</div>
           </div>
           <div class="grid" style="margin-top:14px">
             <label>Upload Logo <input class="field" data-upload-target="logo_url" type="file" accept="image/*"></label>
@@ -1193,7 +1176,7 @@ const Admin = (() => {
           <table><thead><tr><th>Label</th><th>Number</th><th>Type</th><th>Visible</th><th></th></tr></thead><tbody data-phone-rows></tbody></table>
         </div>
       </div>`;
-    [...fields, ...homepageFields, ...buyerAssistantFields, ...tutorialVideoFields].forEach((field) => {
+    [...fields, ...homepageFields, ...tutorialVideoFields].forEach((field) => {
       const element = document.querySelector(`[name="${field}"]`);
       if (element && element.tagName !== "TEXTAREA") element.value = s[field] || "";
     });
