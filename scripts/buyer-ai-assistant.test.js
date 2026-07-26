@@ -96,6 +96,21 @@ test("buyer AI assistant local parsing keeps vague terms soft and price boundari
   assert.equal(Number(candidate.price_etb) <= Number(boundary.maxPrice), true);
 });
 
+test("buyer AI assistant scores simple shoes and exact soap product names for catalog retrieval", () => {
+  const shoeIntent = assistant.localInterpretQuery("shoe");
+  const shoe = { source: "store", id: "shoe-1", title: "Black Leather Shoe", category_name: "Shoes", description: "", price_etb: 4000, attributes: [] };
+  assert.ok(assistant.scoreCandidate(shoe, shoeIntent, "broad_catalog") > 0);
+  assert.equal(
+    assistant.shouldAskClarifyingQuestion({ message: "shoe", conversation: [], intent: shoeIntent }),
+    null
+  );
+
+  const soapIntent = assistant.localInterpretQuery("Choice Bath Soap 60g - Fruity Fragrance");
+  const soap = { source: "store", id: "soap-1", title: "Choice Bath Soap 60g - Fruity Fragrance", category_name: "Beauty", description: "Fruity fragrance soap", price_etb: 100, attributes: [] };
+  assert.ok(assistant.scoreCandidate(soap, soapIntent, "broad_catalog") > 0);
+  assert.ok(assistant.expandedTerms("Choice Bath Soap 60g - Fruity Fragrance").includes("soap"));
+});
+
 test("buyer AI assistant source-aware dedupe keeps distinct same-title products from different sources when unsure", () => {
   const distinct = assistant.dedupeResults([
     { source: "store", id: "p1", title: "Samsung Phone", category_name: "Phones", price_etb: 30000 },
@@ -125,6 +140,9 @@ test("buyer AI assistant implements staged retrieval and safe diagnostics", () =
   assert.match(service, /stage2_relaxed/);
   assert.match(service, /stage3_keyword/);
   assert.match(service, /stage4_category/);
+  assert.match(service, /broad_catalog/);
+  assert.match(service, /loadStoreCatalogCandidates/);
+  assert.match(service, /loadMarketplaceCatalogCandidates/);
   assert.match(service, /retrieval diagnostics/);
   assert.doesNotMatch(service, /GEMINI_API_KEY.*console|apiKey.*console|Authorization.*console/);
 });

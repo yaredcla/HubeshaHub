@@ -85,7 +85,7 @@ const synonymGroups = [
   ["refrigerator", "fridge", "freezer"],
   ["audio accessory", "earphone", "earphones", "earbud", "earbuds", "headset", "headsets", "headphone", "headphones"],
   ["perfume", "perfumes", "fragrance", "fragrances"],
-  ["beauty", "cosmetic", "cosmetics", "skincare", "skin care"],
+  ["beauty", "cosmetic", "cosmetics", "skincare", "skin care", "soap", "soaps", "fruity fragrance"],
   ["clothing", "cloth", "clothes", "dress", "dresses", "shirt", "shirts"]
 ];
 
@@ -224,7 +224,7 @@ function shouldAskClarifyingQuestion({ message, conversation = [], intent = {}, 
   if (category === "phone" && hasPrice && hasBrand && !hasUse) return "Perfect. Do you mainly want it for photography, gaming, business, or everyday use?";
   if (category === "laptop" && !hasPrice) return "Sure. What's your approximate laptop budget?";
   if (category === "television" && !/\b\d{2}\s*(inch|inches|")\b/i.test(fullText)) return "What screen size are you looking for?";
-  if (category === "footwear" && !gender) return "Men's, women's, or children's shoes?";
+  if (category === "footwear" && !gender && /\b(size|men|women|black|brown|white)\b/i.test(fullText)) return null;
   if (terms.has("clothing") && !gender) return "Is this for men, women, or children?";
   return null;
 }
@@ -493,6 +493,66 @@ async function searchMarketplaceListings({ intent = {}, stage = {}, limit = 48 }
   return rows.map((row) => ({ ...publicListingSummary(row), final_score: scoreCandidate(publicListingSummary(row), intent, stage.name), fallback_stage: stage.name }));
 }
 
+async function loadStoreCatalogCandidates({ intent = {}, limit = 120 }) {
+  const minPrice = intent.minPrice === null || intent.minPrice === undefined ? null : Number(intent.minPrice);
+  const maxPrice = intent.maxPrice === null || intent.maxPrice === undefined ? null : Number(intent.maxPrice);
+  const { rows } = await query(
+    `SELECT p.*, p.created_at AS posted_at, c.name AS category_name, c.slug AS category_slug,
+      parent.name AS parent_category_name,
+      COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'alt', image.alt_text, 'order', image.display_order) ORDER BY image.display_order, image.created_at)
+        FROM product_images image WHERE image.product_id = p.id), '[]') AS images,
+      COALESCE((SELECT json_agg(json_build_object('id', variant.id, 'name', variant.name, 'size', variant.size, 'color', variant.color, 'model', variant.model, 'price_adjustment', variant.price_adjustment, 'stock_status', variant.stock_status) ORDER BY variant.display_order, variant.name)
+        FROM product_variants variant WHERE variant.product_id = p.id AND variant.is_active = TRUE), '[]') AS variants
+     FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
+     WHERE p.is_visible = TRUE
+       AND ($1::numeric IS NULL OR p.price >= $1::numeric)
+       AND ($2::numeric IS NULL OR p.price <= $2::numeric)
+     GROUP BY p.id, c.name, c.slug, parent.name
+     ORDER BY p.is_featured DESC, p.created_at DESC
+     LIMIT $3`,
+    [Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, limit]
+  );
+  return rows
+    .map((row) => ({ ...publicProductSummary(row), final_score: scoreCandidate(publicProductSummary(row), intent, "broad_catalog"), fallback_stage: "broad_catalog" }))
+    .filter((item) => Number(item.final_score || 0) > 0);
+}
+
+async function loadMarketplaceCatalogCandidates({ intent = {}, limit = 120 }) {
+  const minPrice = intent.minPrice === null || intent.minPrice === undefined ? null : Number(intent.minPrice);
+  const maxPrice = intent.maxPrice === null || intent.maxPrice === undefined ? null : Number(intent.maxPrice);
+  const { rows } = await query(
+    `SELECT l.*, COALESCE(l.published_at, l.created_at) AS posted_at, c.name AS category_name, c.slug AS category_slug,
+       parent.name AS parent_category_name, parent.slug AS parent_category_slug,
+       COALESCE(NULLIF(s.business_name, ''), NULLIF(s.full_name, ''), s.email) AS seller_name,
+       COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'cloudinary_public_id', image.cloudinary_public_id, 'order', image.sort_order) ORDER BY image.sort_order, image.created_at)
+         FROM marketplace_listing_images image WHERE image.listing_id = l.id), '[]') AS images,
+       COALESCE((SELECT json_agg(json_build_object('id', value.id, 'category_attribute_id', attr.id, 'name', attr.name, 'key', attr.key, 'input_type', attr.input_type, 'value_text', value.value_text, 'value_number', value.value_number, 'value_boolean', value.value_boolean, 'value_json', value.value_json) ORDER BY attr.display_order, attr.name)
+         FROM listing_attribute_values value JOIN category_attributes attr ON attr.id = value.category_attribute_id WHERE value.listing_id = l.id), '[]') AS attributes
+     FROM marketplace_listings l
+     JOIN marketplace_sellers s ON s.id = l.seller_id
+     JOIN categories c ON c.id = l.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
+     WHERE l.status = 'published'
+       AND l.deleted_at IS NULL
+       AND (l.expires_at IS NULL OR l.expires_at > NOW())
+       AND s.deleted_at IS NULL
+       AND s.seller_status = 'active'
+       AND c.is_active = TRUE
+       AND c.allow_seller_listings = TRUE
+       AND ($1::numeric IS NULL OR l.price_etb >= $1::numeric)
+       AND ($2::numeric IS NULL OR l.price_etb <= $2::numeric)
+     GROUP BY l.id, c.name, c.slug, parent.name, parent.slug, s.business_name, s.full_name, s.email
+     ORDER BY l.is_featured DESC, l.published_at DESC NULLS LAST, l.created_at DESC
+     LIMIT $3`,
+    [Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, limit]
+  );
+  return rows
+    .map((row) => ({ ...publicListingSummary(row), final_score: scoreCandidate(publicListingSummary(row), intent, "broad_catalog"), fallback_stage: "broad_catalog" }))
+    .filter((item) => Number(item.final_score || 0) > 0);
+}
+
 function retrievalStages(intent = {}) {
   const terms = intent.searchTerms || [];
   const category = intent.category || intent.subcategory || "";
@@ -578,6 +638,16 @@ async function retrieveBuyerCandidates({ message, settings, interpreted = {}, se
       break;
     }
     if (productMap.size > beforeProducts || marketplaceMap.size > beforeMarketplace) fallbackStage = stage.name;
+  }
+
+  if (productMap.size + marketplaceMap.size < settings.maxProducts) {
+    const [broadProducts, broadListings] = await Promise.all([
+      settings.searchProducts ? loadStoreCatalogCandidates({ intent, limit: candidateLimit * 2 }) : Promise.resolve([]),
+      settings.searchMarketplace ? loadMarketplaceCatalogCandidates({ intent, limit: candidateLimit * 2 }) : Promise.resolve([])
+    ]);
+    for (const product of broadProducts) productMap.set(sourceIdentity(product), product);
+    for (const listing of broadListings) marketplaceMap.set(sourceIdentity(listing), listing);
+    if (broadProducts.length || broadListings.length) fallbackStage = "broad_catalog";
   }
 
   const products = [...productMap.values()];
