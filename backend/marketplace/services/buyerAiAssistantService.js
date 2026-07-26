@@ -45,7 +45,9 @@ async function assistantSettings() {
        'buyer_ai_assistant_name',
        'buyer_ai_assistant_welcome',
        'buyer_ai_assistant_prompts',
-       'buyer_ai_assistant_max_products'
+       'buyer_ai_assistant_max_products',
+       'buyer_ai_assistant_search_products',
+       'buyer_ai_assistant_search_marketplace'
      )`
   );
   const settings = Object.fromEntries(rows.map((row) => [row.key, row.value]));
@@ -54,7 +56,9 @@ async function assistantSettings() {
     name: settings.buyer_ai_assistant_name || "Habesha Hub AI Shopping Assistant",
     welcome: settings.buyer_ai_assistant_welcome || "Tell me what you want to buy and I will search published marketplace listings.",
     prompts: parsePrompts(settings.buyer_ai_assistant_prompts),
-    maxProducts: parsePositiveInteger(settings.buyer_ai_assistant_max_products, 6, 1, 12)
+    maxProducts: parsePositiveInteger(settings.buyer_ai_assistant_max_products, 6, 1, 12),
+    searchProducts: settings.buyer_ai_assistant_search_products !== "false",
+    searchMarketplace: settings.buyer_ai_assistant_search_marketplace !== "false"
   };
 }
 
@@ -103,6 +107,8 @@ function publicListingSummary(listing = {}) {
   const attributes = Array.isArray(listing.attributes) ? listing.attributes : [];
   return {
     id: listing.id,
+    source: "marketplace",
+    source_label: "Marketplace",
     slug: listing.slug,
     title: listing.title,
     price_etb: Number(listing.price_etb || 0),
@@ -120,6 +126,93 @@ function publicListingSummary(listing = {}) {
     })).filter((attribute) => attribute.name && attribute.value !== ""),
     url: `/marketplace-listing.html?id=${encodeURIComponent(listing.slug || listing.id)}`
   };
+}
+
+function productImage(product = {}) {
+  const images = Array.isArray(product.images) ? product.images : [];
+  return images[0]?.url || "";
+}
+
+function publicProductSummary(product = {}) {
+  return {
+    id: product.id,
+    source: "store",
+    source_label: "Store",
+    slug: product.slug,
+    title: product.name,
+    price_etb: Number(product.price || 0),
+    currency: "ETB",
+    condition: "",
+    category_name: product.category_name || "",
+    parent_category_name: product.parent_category_name || "",
+    seller_name: "Habesha Hub",
+    posted_at: product.posted_at || product.created_at || "",
+    image_url: productImage(product),
+    description: cleanText(product.description, 700),
+    attributes: Array.isArray(product.variants)
+      ? product.variants.map((variant) => ({ name: "Option", value: [variant.name, variant.size, variant.color, variant.model].filter(Boolean).join(" / ") })).filter((item) => item.value)
+      : [],
+    url: `/product.html?id=${encodeURIComponent(product.slug || product.id)}`
+  };
+}
+
+async function searchStoreProducts({ message, interpreted = {}, limit = 8 }) {
+  const search = `%${cleanText(message, 160)}%`;
+  const category = cleanText(interpreted.category || interpreted.subcategory || "", 120);
+  const minPrice = interpreted.minPrice === null || interpreted.minPrice === undefined ? null : Number(interpreted.minPrice);
+  const maxPrice = interpreted.maxPrice === null || interpreted.maxPrice === undefined ? null : Number(interpreted.maxPrice);
+  const { rows } = await query(
+    `SELECT p.*, p.created_at AS posted_at, c.name AS category_name, c.slug AS category_slug,
+      parent.name AS parent_category_name,
+      COALESCE((SELECT json_agg(json_build_object('id', image.id, 'url', image.image_url, 'alt', image.alt_text, 'order', image.display_order) ORDER BY image.display_order, image.created_at)
+        FROM product_images image WHERE image.product_id = p.id), '[]') AS images,
+      COALESCE((SELECT json_agg(json_build_object('id', variant.id, 'name', variant.name, 'size', variant.size, 'color', variant.color, 'model', variant.model, 'price_adjustment', variant.price_adjustment, 'stock_status', variant.stock_status) ORDER BY variant.display_order, variant.name)
+        FROM product_variants variant WHERE variant.product_id = p.id AND variant.is_active = TRUE), '[]') AS variants,
+      CASE
+        WHEN p.name ILIKE $1 THEN 4
+        WHEN c.name ILIKE $1 OR parent.name ILIKE $1 THEN 3
+        WHEN p.description ILIKE $1 THEN 2
+        ELSE 1
+      END AS relevance_score
+     FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id
+     LEFT JOIN categories parent ON parent.id = c.parent_category_id
+     WHERE p.is_visible = TRUE
+       AND ($1 = '%%' OR p.name ILIKE $1 OR p.description ILIKE $1 OR c.name ILIKE $1 OR parent.name ILIKE $1)
+       AND ($2 = '' OR c.name ILIKE $2 OR parent.name ILIKE $2 OR c.slug = $3 OR parent.slug = $3)
+       AND ($4::numeric IS NULL OR p.price >= $4::numeric)
+       AND ($5::numeric IS NULL OR p.price <= $5::numeric)
+     GROUP BY p.id, c.name, c.slug, parent.name
+     ORDER BY relevance_score DESC, p.created_at DESC
+     LIMIT $6`,
+    [search, category ? `%${category}%` : "", category.toLowerCase().replace(/\s+/g, "-"), Number.isFinite(minPrice) ? minPrice : null, Number.isFinite(maxPrice) ? maxPrice : null, limit]
+  );
+  return rows.map(publicProductSummary);
+}
+
+function dedupeResults(results = []) {
+  const seen = new Set();
+  const titlePriceSeen = new Set();
+  const deduped = [];
+  for (const item of results) {
+    const sourceKey = `${item.source}:${item.id}`;
+    const titlePriceKey = `${String(item.title || "").toLowerCase().trim()}:${Number(item.price_etb || 0)}`;
+    if (seen.has(sourceKey) || titlePriceSeen.has(titlePriceKey)) continue;
+    seen.add(sourceKey);
+    titlePriceSeen.add(titlePriceKey);
+    deduped.push(item);
+  }
+  return deduped;
+}
+
+function mergeRankResults({ products = [], marketplace = [], limit = 8 }) {
+  const merged = [];
+  const maxLength = Math.max(products.length, marketplace.length);
+  for (let index = 0; index < maxLength; index += 1) {
+    if (marketplace[index]) merged.push(marketplace[index]);
+    if (products[index]) merged.push(products[index]);
+  }
+  return dedupeResults(merged).slice(0, limit);
 }
 
 function withTimeout(promise) {
@@ -144,9 +237,9 @@ function parseGeminiJson(response) {
 
 function fallbackAnswer(message, listings = []) {
   if (!listings.length) {
-    return "I could not find matching published marketplace listings. Try widening the category, price range, condition, or search words.";
+    return "I could not find matching active products or published marketplace listings. Try widening the category, price range, condition, or search words.";
   }
-  return `I found ${listings.length} published marketplace listing${listings.length === 1 ? "" : "s"} that may match. Please open the listing cards to confirm seller-provided details.`;
+  return `I found ${listings.length} active result${listings.length === 1 ? "" : "s"} from Habesha Hub store products and marketplace listings. Please open the cards to confirm the provided details.`;
 }
 
 function comparisonFromListings(listings = []) {
@@ -154,6 +247,8 @@ function comparisonFromListings(listings = []) {
   return {
     listings: listings.map((listing) => ({
       id: listing.id,
+      source: listing.source,
+      source_label: listing.source_label,
       title: listing.title,
       price_etb: listing.price_etb,
       condition: listing.condition,
@@ -245,16 +340,28 @@ async function chat(body = {}) {
   }
 
   const wantsComparison = /\b(compare|comparison|versus|vs)\b/i.test(data.message) || /አወዳድር|ልዩነት/.test(data.message);
-  const selectedListings = await listingService.getPublishedListingsByIds(data.selectedListingIds);
+  const selectedListings = settings.searchMarketplace ? await listingService.getPublishedListingsByIds(data.selectedListingIds) : [];
   const currentListing = data.currentListingId ? await listingService.getPublishedListingBySlug(data.currentListingId) : null;
   const searchLimit = Math.max(settings.maxProducts, selectedListings.length || 0, currentListing ? 4 : 0);
-  const searchResult = await aiProductSearchService.search({ query: data.message, page: 1, limit: searchLimit });
-  const searchListings = Array.isArray(searchResult.items) ? searchResult.items.map(publicListingSummary) : [];
+  let searchResult = { items: [], interpreted: {}, fallback: false };
+  if (settings.searchMarketplace) {
+    try {
+      searchResult = await aiProductSearchService.search({ query: data.message, page: 1, limit: searchLimit });
+    } catch (error) {
+      console.warn("[buyer-ai-assistant] marketplace search fallback", { reason: error.code || error.status || "search_error" });
+      searchResult = { items: [], interpreted: {}, fallback: true };
+    }
+  }
+  const marketplaceResults = Array.isArray(searchResult.items) ? searchResult.items.map(publicListingSummary) : [];
+  const productResults = settings.searchProducts
+    ? await searchStoreProducts({ message: data.message, interpreted: searchResult.interpreted || {}, limit: searchLimit })
+    : [];
+  const searchListings = mergeRankResults({ products: productResults, marketplace: marketplaceResults, limit: searchLimit });
   const contextListings = [
     ...selectedListings.map(publicListingSummary),
     ...(currentListing ? [publicListingSummary(currentListing)] : [])
   ];
-  const byId = new Map([...contextListings, ...searchListings].map((listing) => [String(listing.id), listing]));
+  const byId = new Map([...contextListings, ...searchListings].map((listing) => [`${listing.source}:${listing.id}`, listing]));
   const listings = [...byId.values()].slice(0, settings.maxProducts);
   const comparison = wantsComparison || selectedListings.length >= 2 ? comparisonFromListings(listings.slice(0, 4)) : null;
 
@@ -287,5 +394,6 @@ module.exports = {
   chat,
   validatePayload,
   publicListingSummary,
+  publicProductSummary,
   comparisonFromListings
 };

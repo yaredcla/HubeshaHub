@@ -116,7 +116,7 @@ router.get("/categories", async (req, res, next) => {
 router.get("/products", async (req, res, next) => {
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
-    const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 48);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 8, 1), 8);
     const offset = (page - 1) * limit;
     const search = `%${(req.query.search || "").trim()}%`;
     const category = (req.query.category || "").trim();

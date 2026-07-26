@@ -30,6 +30,7 @@ test("buyer AI assistant comparison is grounded in provided listing summaries", 
     { id: "b", title: "Phone B", price_etb: 200, condition: "new", category_name: "Phones", seller_name: "Seller B", posted_at: "2026-07-02", attributes: [{ name: "Storage", value: "128GB" }] }
   ]);
   assert.equal(comparison.listings.length, 2);
+  assert.equal(comparison.listings[0].source, undefined);
   assert.equal(comparison.listings[0].missing_information.includes("Detailed attributes were not provided by the seller."), true);
   assert.equal(comparison.listings[1].attributes[0].value, "128GB");
 });
@@ -46,6 +47,8 @@ test("buyer AI assistant uses existing search and public listing eligibility", (
   const service = read("backend/marketplace/services/buyerAiAssistantService.js");
   const repo = read("backend/marketplace/repositories/listingRepository.js");
   assert.match(service, /aiProductSearchService\.search/);
+  assert.match(service, /searchStoreProducts/);
+  assert.match(service, /mergeRankResults/);
   assert.match(service, /listingService\.getPublishedListingsByIds/);
   assert.match(service, /Gemini interprets and explains; PostgreSQL marketplace listings are the source of truth/);
   assert.match(repo, /l\.status = 'published'/);
@@ -54,13 +57,43 @@ test("buyer AI assistant uses existing search and public listing eligibility", (
   assert.match(repo, /c\.allow_seller_listings = TRUE/);
 });
 
+test("buyer AI assistant searches products, marketplace, and both sources", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  assert.match(service, /settings\.searchProducts[\s\S]*searchStoreProducts/);
+  assert.match(service, /settings\.searchMarketplace[\s\S]*aiProductSearchService\.search/);
+  assert.match(service, /source: "store"/);
+  assert.match(service, /source: "marketplace"/);
+  assert.match(service, /source_label: "Store"/);
+  assert.match(service, /source_label: "Marketplace"/);
+});
+
+test("buyer AI assistant removes duplicate merged results", () => {
+  const service = read("backend/marketplace/services/buyerAiAssistantService.js");
+  assert.match(service, /function dedupeResults/);
+  assert.match(service, /titlePriceKey/);
+  assert.match(service, /seen\.has\(sourceKey\)/);
+});
+
+test("buyer AI assistant supports mixed store and marketplace comparison", () => {
+  const comparison = assistant.comparisonFromListings([
+    { id: "p1", source: "store", source_label: "Store", title: "Store Phone", price_etb: 100, condition: "", category_name: "Phones", seller_name: "Habesha Hub", posted_at: "2026-07-01", attributes: [], description: "Store product" },
+    { id: "m1", source: "marketplace", source_label: "Marketplace", title: "Seller Phone", price_etb: 90, condition: "used", category_name: "Phones", seller_name: "Seller", posted_at: "2026-07-02", attributes: [], description: "Seller listing" }
+  ]);
+  assert.equal(comparison.listings[0].source, "store");
+  assert.equal(comparison.listings[1].source, "marketplace");
+});
+
 test("buyer AI assistant settings seed non-destructively and render only in web storefront/admin", () => {
   const schema = read("backend/models/schema.js");
   const admin = read("frontend/js/admin.js");
   const app = read("frontend/js/app.js");
   assert.match(schema, /\["buyer_ai_assistant_enabled", "true"\]/);
+  assert.match(schema, /\["buyer_ai_assistant_search_products", "true"\]/);
+  assert.match(schema, /\["buyer_ai_assistant_search_marketplace", "true"\]/);
   assert.match(schema, /ON CONFLICT \(key\) DO NOTHING/);
   assert.match(admin, /Buyer AI Shopping Assistant/);
+  assert.match(admin, /buyer_ai_assistant_search_products/);
+  assert.match(admin, /buyer_ai_assistant_search_marketplace/);
   assert.match(app, /data-buyer-ai-assistant/);
   assert.match(app, /buyerAssistantAllowedOnPage/);
   assert.match(app, /page === "initCart"/);

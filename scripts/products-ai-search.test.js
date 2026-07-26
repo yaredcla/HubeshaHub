@@ -8,7 +8,9 @@ function normalizeSearchItems(payload) {
   return [];
 }
 
-function normalizeSearchPagination(payload = {}, page = 1, limit = 24) {
+const LISTING_PAGE_SIZE = 8;
+
+function normalizeSearchPagination(payload = {}, page = 1, limit = LISTING_PAGE_SIZE) {
   payload = payload || {};
   const pagination = payload.pagination && typeof payload.pagination === "object" ? payload.pagination : {};
   const total = Number(payload.total ?? pagination.total ?? 0);
@@ -18,7 +20,7 @@ function normalizeSearchPagination(payload = {}, page = 1, limit = 24) {
   return { page: currentPage, limit: pageSize, total, totalPages };
 }
 
-function normalizeAiSearchResult(payload = {}, page = 1, limit = 24) {
+function normalizeAiSearchResult(payload = {}, page = 1, limit = LISTING_PAGE_SIZE) {
   const items = normalizeSearchItems(payload);
   return {
     items,
@@ -51,14 +53,23 @@ function isStaleResponse(requestId, latestRequestId) {
 function combineProductAndAiResults(keywordPayload, aiPayload, page = 1) {
   const productItems = normalizeSearchItems(keywordPayload);
   const marketplaceItems = normalizeSearchItems(aiPayload);
-  const productPagination = normalizeSearchPagination(keywordPayload, page, 12);
-  const aiPagination = normalizeSearchPagination(aiPayload, page, 24);
+  const productPagination = normalizeSearchPagination(keywordPayload, page, LISTING_PAGE_SIZE);
+  const aiPagination = normalizeSearchPagination(aiPayload, page, LISTING_PAGE_SIZE);
   return {
-    productItems,
-    marketplaceItems,
+    productItems: productItems.slice(0, LISTING_PAGE_SIZE),
+    marketplaceItems: marketplaceItems.slice(0, LISTING_PAGE_SIZE),
+    visibleItems: [...productItems, ...marketplaceItems].slice(0, LISTING_PAGE_SIZE),
     totalPages: Math.max(productPagination.totalPages || 1, aiPagination.totalPages || 1),
     total: productPagination.total + aiPagination.total
   };
+}
+
+function paginationWindow(page = 1, totalPages = 1) {
+  const safeTotal = Math.max(Number(totalPages) || 1, 1);
+  const safePage = Math.min(Math.max(Number(page) || 1, 1), safeTotal);
+  const start = Math.max(1, Math.min(safePage - 2, safeTotal - 4));
+  const end = Math.min(safeTotal, start + 4);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
 }
 
 function triggerKeys(events, render) {
@@ -69,9 +80,9 @@ function triggerKeys(events, render) {
 }
 
 test("products AI search uses existing endpoint request shape", () => {
-  const request = { path: "/api/marketplace/search/ai", body: { query: "phone under 50000 birr", page: 1, limit: 24, category: "electronics" } };
+  const request = { path: "/api/marketplace/search/ai", body: { query: "phone under 50000 birr", page: 1, limit: 8, category: "electronics" } };
   assert.equal(request.path, "/api/marketplace/search/ai");
-  assert.deepEqual(request.body, { query: "phone under 50000 birr", page: 1, limit: 24, category: "electronics" });
+  assert.deepEqual(request.body, { query: "phone under 50000 birr", page: 1, limit: 8, category: "electronics" });
 });
 
 test("search button and Enter key trigger search", () => {
@@ -99,7 +110,33 @@ test("products search keeps standard products while adding AI marketplace result
   );
   assert.equal(combined.productItems.length, 1);
   assert.equal(combined.marketplaceItems.length, 1);
+  assert.equal(combined.visibleItems.length, 2);
   assert.equal(combined.total, 2);
+});
+
+test("combined product and AI results are capped to exactly 8 visible items per page", () => {
+  const combined = combineProductAndAiResults(
+    { items: Array.from({ length: 8 }, (_, index) => ({ id: `p${index}` })), total: 10, totalPages: 2, limit: 8 },
+    { items: Array.from({ length: 8 }, (_, index) => ({ id: `m${index}` })), total: 8, totalPages: 1, limit: 8 },
+    1
+  );
+  assert.equal(combined.visibleItems.length, 8);
+  assert.equal(combined.totalPages, 2);
+});
+
+test("pagination window includes numbered pages and current page", () => {
+  assert.deepEqual(paginationWindow(1, 1), [1]);
+  assert.deepEqual(paginationWindow(1, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(paginationWindow(4, 8), [2, 3, 4, 5, 6]);
+});
+
+test("previous and next disabled states are derived from current page", () => {
+  const first = { page: 1, totalPages: 3 };
+  const last = { page: 3, totalPages: 3 };
+  assert.equal(first.page <= 1, true);
+  assert.equal(first.page >= first.totalPages, false);
+  assert.equal(last.page <= 1, false);
+  assert.equal(last.page >= last.totalPages, true);
 });
 
 test("interpreted response with results array normalizes safely", () => {

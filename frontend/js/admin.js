@@ -1074,6 +1074,8 @@ const Admin = (() => {
       "buyer_ai_assistant_welcome",
       "buyer_ai_assistant_prompts",
       "buyer_ai_assistant_max_products",
+      "buyer_ai_assistant_search_products",
+      "buyer_ai_assistant_search_marketplace",
       "buyer_ai_assistant_show_home",
       "buyer_ai_assistant_show_listing_pages",
       "buyer_ai_assistant_show_search_pages"

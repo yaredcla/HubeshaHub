@@ -32,6 +32,7 @@ function formatApiError(data) {
 
 const money = (value) => `${Number(value || 0).toLocaleString()} ETB`;
 const cartKey = "china-import-cart";
+const LISTING_PAGE_SIZE = 8;
 let siteState = { settings: {}, socialLinks: [] };
 const runningActions = new Set();
 const productPreviewStore = new Map();
@@ -141,6 +142,31 @@ function normalizeSearchPagination(payload = {}, page = 1, limit = 24) {
   const pageSize = Number(payload.limit ?? pagination.limit ?? limit) || limit;
   const totalPages = Number(payload.totalPages ?? payload.total_pages ?? pagination.totalPages ?? pagination.total_pages) || Math.max(Math.ceil(total / pageSize), 1);
   return { page: currentPage, limit: pageSize, total, totalPages };
+}
+
+function paginationWindow(page = 1, totalPages = 1) {
+  const safeTotal = Math.max(Number(totalPages) || 1, 1);
+  const safePage = Math.min(Math.max(Number(page) || 1, 1), safeTotal);
+  const start = Math.max(1, Math.min(safePage - 2, safeTotal - 4));
+  const end = Math.min(safeTotal, start + 4);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+}
+
+function renderPaginationControls(container, pagination = {}, onPage) {
+  if (!container) return;
+  const totalPages = Math.max(Number(pagination.totalPages) || 1, 1);
+  const page = Math.min(Math.max(Number(pagination.page) || 1, 1), totalPages);
+  container.innerHTML = `
+    <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
+    ${paginationWindow(page, totalPages).map((item) => `<button class="btn secondary page-number ${item === page ? "active" : ""}" ${item === page ? 'aria-current="page"' : ""} data-page="${item}">${item}</button>`).join("")}
+    <span class="muted page-summary">Page ${page} of ${totalPages}</span>
+    <button class="btn secondary" ${page >= totalPages ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+  container.querySelectorAll("[data-page]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextPage = Number(button.dataset.page);
+      if (Number.isFinite(nextPage) && nextPage >= 1 && nextPage <= totalPages && nextPage !== page) onPage(nextPage);
+    });
+  });
 }
 
 function normalizeAiSearchResult(payload = {}, page = 1, limit = 24) {
@@ -961,7 +987,7 @@ function assistantListingCard(listing = {}) {
   return `
     <a class="buyer-ai-result-card" href="${escapeHtml(listing.url || "#")}" data-ai-result-link="${escapeHtml(listing.id || "")}">
       ${listing.image_url ? `<img src="${escapeHtml(listing.image_url)}" alt="${escapeHtml(listing.title || "Marketplace listing")}" loading="lazy">` : `<span class="image-placeholder">No image</span>`}
-      <span><strong>${escapeHtml(listing.title || "Marketplace listing")}</strong><small>${money(listing.price_etb)}${listing.condition ? ` | ${escapeHtml(listing.condition)}` : ""}</small>${listing.reason ? `<em>${escapeHtml(listing.reason)}</em>` : ""}</span>
+      <span><b class="source-badge">${escapeHtml(listing.source_label || (listing.source === "store" ? "Store" : "Marketplace"))}</b><strong>${escapeHtml(listing.title || "Marketplace listing")}</strong><small>${money(listing.price_etb)}${listing.seller_name ? ` | ${escapeHtml(listing.seller_name)}` : ""}${listing.condition ? ` | ${escapeHtml(listing.condition)}` : ""}</small>${listing.reason ? `<em>${escapeHtml(listing.reason)}</em>` : ""}</span>
     </a>`;
 }
 
@@ -1176,14 +1202,14 @@ async function initProducts() {
   searchInput.value = initialQuery;
 
   async function keywordSearch({ page = 1, search = searchInput.value.trim(), selectedCategory = categorySelect.value } = {}) {
-    return api.get(`/api/products?page=${page}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+    return api.get(`/api/products?page=${page}&limit=${LISTING_PAGE_SIZE}&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
   }
 
   async function aiSearch({ page = 1, search, selectedCategory }) {
     const status = await aiProductSearchStatus();
     if (!status.enabled || !status.available) throw Object.assign(new Error("AI search unavailable"), { friendlyFallback: true });
-    const payload = await api.post("/api/marketplace/search/ai", { query: search, page, limit: 24, category: selectedCategory });
-    return normalizeAiSearchResult(payload, page, 24);
+    const payload = await api.post("/api/marketplace/search/ai", { query: search, page, limit: LISTING_PAGE_SIZE, category: selectedCategory });
+    return normalizeAiSearchResult(payload, page, LISTING_PAGE_SIZE);
   }
 
   async function render(page = 1) {
@@ -1208,14 +1234,14 @@ async function initProducts() {
       if (useAi) {
         const keywordResult = await keywordSearch({ page, search, selectedCategory });
         productItems = normalizeSearchItems(keywordResult);
-        let keywordPagination = normalizeSearchPagination(keywordResult, page, 12);
+        let keywordPagination = normalizeSearchPagination(keywordResult, page, LISTING_PAGE_SIZE);
         try {
           const aiResult = await aiSearch({ page, search, selectedCategory });
           marketplaceItems = normalizeSearchItems(aiResult);
-          const aiPagination = normalizeSearchPagination(aiResult, page, 24);
+          const aiPagination = normalizeSearchPagination(aiResult, page, LISTING_PAGE_SIZE);
           result = {
             page,
-            limit: keywordPagination.limit,
+            limit: LISTING_PAGE_SIZE,
             total: keywordPagination.total + aiPagination.total,
             totalPages: Math.max(keywordPagination.totalPages || 1, aiPagination.totalPages || 1),
             fallback: aiResult.fallback,
@@ -1235,19 +1261,20 @@ async function initProducts() {
       if (requestId !== latestProductsSearchRequest) return;
       if (!useAi) productItems = normalizeSearchItems(result);
       const items = [...productItems, ...marketplaceItems];
-      const pagination = normalizeSearchPagination(result, page, mode === "ai" ? 24 : 12);
+      const pagination = normalizeSearchPagination(result, page, LISTING_PAGE_SIZE);
+      if (pagination.total > 0 && page > pagination.totalPages) {
+        await render(pagination.totalPages);
+        return;
+      }
+      const visibleItems = items.slice(0, LISTING_PAGE_SIZE);
       list.innerHTML = items.length
-        ? `${productItems.map(productCard).join("")}${marketplaceItems.map(marketplaceCard).join("")}`
+        ? visibleItems.map((item) => item.source === "marketplace" ? marketplaceCard(item) : productCard(item)).join("")
         : `<p class="muted">No products found.</p>`;
       if (mode === "combined") setAiNotice(notice, result.fallback ? "Showing product and regular marketplace search results." : "AI search added matching marketplace results.");
-      document.querySelector("[data-pagination]").innerHTML = `
-        <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
-        <span class="muted">Page ${pagination.page || page} of ${pagination.totalPages || 1}</span>
-        <button class="btn secondary" ${page >= (pagination.totalPages || 1) ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+      renderPaginationControls(document.querySelector("[data-pagination]"), pagination, render);
       bindAddButtons(productItems);
       bindProductImagePreviews(productItems);
       bindMarketplaceCards(marketplaceItems);
-      document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
     } catch (error) {
       list.innerHTML = `<p class="muted">Products could not be loaded.</p>`;
       toast(error.message, "error");
@@ -1279,6 +1306,8 @@ async function initMarketplace() {
   await loadSite();
   const params = new URLSearchParams(location.search);
   const category = params.get("category") || "";
+  const initialQuery = params.get("q") || params.get("search") || "";
+  const initialPage = Math.max(Number(params.get("page")) || 1, 1);
   const categories = await api.get("/api/marketplace/categories");
   const categorySelect = document.querySelector("[data-category-filter]");
   const searchInput = document.querySelector("[data-search]");
@@ -1294,6 +1323,7 @@ async function initMarketplace() {
       : parentOption;
   }).join("")}`;
   categorySelect.value = category;
+  searchInput.value = initialQuery;
 
   function interpretedChips(interpreted = {}) {
     const chips = [];
@@ -1328,10 +1358,16 @@ async function initMarketplace() {
     searchButton.disabled = true;
     searchButton.textContent = search ? "Searching..." : "Search";
     try {
+      updateSearchUrl({ q: search, page, category: selectedCategory });
       const result = search
-        ? await api.post("/api/marketplace/search/ai", { query: search, page, limit: 24, category: selectedCategory, ignoreFilters: [...ignoredAiFilters] })
-        : await api.get(`/api/marketplace/listings?page=${page}&search=&category=${encodeURIComponent(selectedCategory)}`);
-      const items = Array.isArray(result.items) ? result.items : [];
+        ? await api.post("/api/marketplace/search/ai", { query: search, page, limit: LISTING_PAGE_SIZE, category: selectedCategory, ignoreFilters: [...ignoredAiFilters] })
+        : await api.get(`/api/marketplace/listings?page=${page}&limit=${LISTING_PAGE_SIZE}&search=&category=${encodeURIComponent(selectedCategory)}`);
+      const pagination = normalizeSearchPagination(result, page, LISTING_PAGE_SIZE);
+      if (pagination.total > 0 && page > pagination.totalPages) {
+        await render(pagination.totalPages);
+        return;
+      }
+      const items = (Array.isArray(result.items) ? result.items : []).slice(0, LISTING_PAGE_SIZE);
       list.innerHTML = items.map(marketplaceCard).join("") || `<p class="muted">No marketplace listings found.</p>`;
       if (search) renderAiMeta(result);
       else {
@@ -1339,12 +1375,8 @@ async function initMarketplace() {
         chipWrap.hidden = true;
         chipWrap.innerHTML = "";
       }
-      document.querySelector("[data-pagination]").innerHTML = `
-        <button class="btn secondary" ${page <= 1 ? "disabled" : ""} data-page="${page - 1}">Previous</button>
-        <span class="muted">Page ${result.page || page} of ${result.totalPages || 1}</span>
-        <button class="btn secondary" ${page >= (result.totalPages || 1) ? "disabled" : ""} data-page="${page + 1}">Next</button>`;
+      renderPaginationControls(document.querySelector("[data-pagination]"), pagination, render);
       bindMarketplaceCards(items);
-      document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => render(Number(button.dataset.page))));
     } catch (error) {
       list.innerHTML = `<p class="muted">Marketplace listings could not be loaded.</p>`;
       toast(error.message, "error");
@@ -1368,7 +1400,7 @@ async function initMarketplace() {
   });
   searchButton.addEventListener("click", () => { ignoredAiFilters.clear(); render(1); });
   categorySelect.addEventListener("change", () => { ignoredAiFilters.clear(); render(1); });
-  await render(1);
+  await render(initialPage);
 }
 
 async function initMarketplaceDetail() {

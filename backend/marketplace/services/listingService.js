@@ -2,7 +2,7 @@ const listingRepository = require("../repositories/listingRepository");
 const { parsePagination, cleanSearch } = require("../validators/query");
 
 async function getPublishedListings(query) {
-  const pagination = parsePagination(query);
+  const pagination = parsePagination(query, { defaultLimit: 8, maxLimit: 8 });
   return listingRepository.listPublishedListings({
     ...pagination,
     search: cleanSearch(query.search),

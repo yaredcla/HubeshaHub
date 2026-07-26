@@ -89,6 +89,19 @@ test("posted dates and admin homepage settings are wired", () => {
   assert.doesNotMatch(admin, /"hero_title"/);
 });
 
+test("public listing pagination uses 8 item pages with numbered controls", () => {
+  const app = read("frontend/js/app.js");
+  const publicRoutes = read("backend/routes/public.js");
+  const listingService = read("backend/marketplace/services/listingService.js");
+  assert.match(app, /const LISTING_PAGE_SIZE = 8/);
+  assert.match(app, /function renderPaginationControls/);
+  assert.match(app, /class="btn secondary page-number/);
+  assert.match(app, /aria-current="page"/);
+  assert.match(app, /limit=\$\{LISTING_PAGE_SIZE\}/);
+  assert.match(publicRoutes, /Number\(req\.query\.limit\) \|\| 8[\s\S]*, 8\)/);
+  assert.match(listingService, /parsePagination\(query, \{ defaultLimit: 8, maxLimit: 8 \}\)/);
+});
+
 test("homepage defaults seed without overwriting admin-edited settings", () => {
   const schema = read("backend/models/schema.js");
   assert.match(schema, /\["hero_title",/);
